@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-// First-run setup: Multiemu drives Google's Android emulator and does not ship it.
+// First-run setup: MultiP-latform drives Google's Android emulator and does not ship it.
 // On a Mac without the Android SDK it downloads Google's command-line tools (and a
 // Java runtime if there is none), asks the person to accept Google's licences,
 // then installs the emulator and platform-tools. Android Studio users already
@@ -18,7 +18,7 @@ func findJavaHome() -> String? {
     if !javaCache.value.isEmpty { return javaCache.value }
     let fm = FileManager.default
     // Tests of the first-run setup pretend the Mac has no Java at all.
-    if ProcessInfo.processInfo.environment["MULTIEMU_TEST_NO_JAVA"] != nil {
+    if ProcessInfo.processInfo.environment["MULTIP_LATFORM_TEST_NO_JAVA"] != nil {
         let own = supportURL.appendingPathComponent("jre/Contents/Home").path
         return fm.isExecutableFile(atPath: own + "/bin/java") ? own : nil
     }
@@ -34,9 +34,12 @@ func findJavaHome() -> String? {
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/libexec/java_home")
     p.arguments = ["-v", "17+"]
     let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+    // waitUntilExit would run the main loop here, and SwiftUI crashes when that happens
+    // while it is still building the window.
+    let ended = DispatchSemaphore(value: 0); p.terminationHandler = { _ in ended.signal() }
     if (try? p.run()) != nil {
         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        p.waitUntilExit()
+        ended.wait()
         if p.terminationStatus == 0 { candidates.append(out.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
     guard let found = candidates.first(where: { fm.isExecutableFile(atPath: $0 + "/bin/java") }) else { return nil }
@@ -136,51 +139,26 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "shippingbox").font(.system(size: 30)).foregroundStyle(accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Set up the Android emulator").font(.title2.bold())
-                    Text("One time, about 1.5 GB. Each Android version you create later downloads about 1.5 GB.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+            Text(L("setupTitle")).font(.system(size: 20, weight: .bold))
+            Text(L("setupBody")).foregroundStyle(C.muted).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                Label(L("setupA"), systemImage: "checkmark"); Label(L("setupB"), systemImage: "checkmark")
             }
-            Text("Multiemu runs Google's official Android emulator. It is not on this Mac yet, so Multiemu will download into `~/Library/Android/sdk`:")
-            VStack(alignment: .leading, spacing: 4) {
-                Label("Android SDK command-line tools, emulator and platform-tools (Google)", systemImage: "checkmark")
-                Label("A Java runtime for those tools, if this Mac has none (Eclipse Temurin 17)", systemImage: "checkmark")
-            }.foregroundStyle(.secondary)
-            Text("By installing you accept Google's [Android SDK License Agreement](https://developer.android.com/studio/terms) and the Android system image licences.")
-                .font(.callout).tint(accent).fixedSize(horizontal: false, vertical: true)
-
-            if !setup.lines.isEmpty {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(Array(setup.lines.enumerated()), id: \.offset) { i, l in
-                                Text(l).font(.system(.caption, design: .monospaced)).id(i)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .onChange(of: setup.lines.count) { _, n in proxy.scrollTo(n - 1, anchor: .bottom) }
-                }
-                .padding(8).background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-                .frame(height: 160)
-            }
-
-            HStack {
-                if setup.running { ProgressView().controlSize(.small); Text("Installing…").foregroundStyle(.secondary) }
-                else if setup.failed { Label("Setup failed. Check your connection and try again.", systemImage: "xmark.octagon").foregroundStyle(.red) }
+            Text(.init(L("setupLic"))).foregroundStyle(C.muted).tint(C.text)
+            if !setup.lines.isEmpty { LogBox(lines: setup.lines).frame(height: 150).transition(.opacity) }
+            HStack(spacing: 10) {
+                if setup.running { ProgressView().controlSize(.small); Text(L("working")).foregroundStyle(C.muted) }
+                else if setup.failed { Text(L("setupFail")).foregroundStyle(C.danger) }
                 Spacer()
                 if setup.state == .ready && !setup.running {
-                    Button("Continue") { onDone() }.buttonStyle(.borderedProminent).tint(accent).keyboardShortcut(.defaultAction)
+                    Button(L("continue")) { onDone() }.buttonStyle(Btn(kind: .primary)).keyboardShortcut(.defaultAction)
                 } else {
-                    Button(setup.failed ? "Try again" : "Accept and install") { Task { await setup.install() } }
-                        .buttonStyle(.borderedProminent).tint(accent).keyboardShortcut(.defaultAction)
-                        .disabled(setup.running)
+                    Button(L(setup.failed ? "setupRetry" : "setupGo")) { Task { await setup.install() } }
+                        .buttonStyle(Btn(kind: .primary)).keyboardShortcut(.defaultAction).disabled(setup.running)
                 }
             }
         }
-        .padding(24).frame(width: 600)
-        .interactiveDismissDisabled(true)
+        .font(.system(size: 13)).padding(22).frame(width: 540)
+        .animation(ease, value: setup.running).animation(ease, value: setup.failed).animation(ease, value: setup.lines.isEmpty)
     }
 }

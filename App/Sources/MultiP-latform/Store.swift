@@ -6,6 +6,12 @@ import Darwin
 final class InstanceStore: ObservableObject {
     @Published var instances: [Instance] = []
     @Published var notice: String = ""
+    @Published var noticeBad = false
+    @Published var percent: Double?               // of the current download
+    @Published var trash: [TrashItem] = []
+    @Published var systems: [InstalledSystem] = []
+    @Published var builds = bundledBuilds()      // systems the app can download
+    @Published var busy = Set<String>()           // devices with a tool at work
     @Published var progress: [String] = []        // live log of a long job
     @Published var jobTitle: String = ""
     @Published var jobRunning = false
@@ -16,6 +22,7 @@ final class InstanceStore: ObservableObject {
 
     init() {
         reload()
+        Task { builds = await latestBuilds() }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshRunning() }
         }
@@ -29,6 +36,7 @@ final class InstanceStore: ObservableObject {
             .filter { $0.pathExtension == "ini" }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
+        systems = installedSystems()
         var list: [Instance] = []
         for ini in inis {
             let id = ini.deletingPathExtension().lastPathComponent
@@ -37,10 +45,7 @@ final class InstanceStore: ObservableObject {
             let cfg = parseIni(dir.appendingPathComponent("config.ini"))
             guard !cfg.isEmpty else { continue }
 
-            // image.sysdir.1 = system-images/android-31/google_apis_playstore/arm64-v8a/
-            let parts = (cfg["image.sysdir.1"] ?? "").split(separator: "/").map(String.init)
-            let api = parts.count > 1 ? Int(parts[1].replacingOccurrences(of: "android-", with: "")) ?? 0 : 0
-            let tag = parts.count > 2 ? parts[2] : ""
+            let (api, tag) = imageOf(cfg)
             let flagged = fm.fileExists(atPath: rootFlagURL(dir).path)
             let kind: Kind = tag == "google_apis" ? .root : (flagged ? .playStoreRoot : .playStore)
 
@@ -57,12 +62,15 @@ final class InstanceStore: ObservableObject {
                 density: Int(cfg["hw.lcd.density"] ?? "") ?? 420,
                 dir: dir)
             inst.diskBytes = diskCache[id]
+            // A device whose system is gone still says so instead of passing for Google's.
+            inst.system = systemID(dir).map { sid in systems.first { $0.id == sid } ?? InstalledSystem(id: sid, name: sid, api: api, short: "?", family: "") }
             if let old = instances.first(where: { $0.id == id }) {
                 inst.running = old.running; inst.pid = old.pid
             }
             list.append(inst)
         }
         instances = list
+        readTrash()
         refreshRunning()
         measureDisks()
     }
@@ -129,13 +137,22 @@ final class InstanceStore: ObservableObject {
 
     // MARK: Start / stop
 
+    func say(_ s: String, bad: Bool = false) { notice = s; noticeBad = bad }
+
     func start(_ inst: Instance) { launch(inst) }
+    /// Ignores the saved quick-boot state, for a device that came back stuck.
+    func coldStart(_ inst: Instance) { launch(inst, extra: ["-no-snapshot-load"]) }
 
     /// `extra` carries flags for setup runs (for example `-no-snapshot`).
     @discardableResult
     func launch(_ inst: Instance, extra: [String] = []) -> Bool {
         guard !inst.running else { return false }
         var args = ["-avd", inst.id, "-no-boot-anim", "-no-metrics"]
+        if let sys = inst.system {
+            guard systems.contains(where: { $0.id == sys.id }) else { say(L("mNoSystem", sys.name), bad: true); return false }
+            // The system partition is not Google's, so Google's access rules do not fit it.
+            args += ["-sysdir", sys.dir.path, "-selinux", "permissive"]
+        }
         switch inst.kind {
         case .root:
             // A writable /system makes `adb remount` work at once. That needs a
@@ -145,48 +162,214 @@ final class InstanceStore: ObservableObject {
             // Root lives in this per-device ramdisk, not in the shared image, so
             // plain Play Store devices of the same version stay unrooted.
             guard magiskReady(api: inst.api) else {
-                notice = "\(inst.displayName): the root boot image is missing."; return false
+                say(L("mNoRootImg", inst.displayName), bad: true); return false
             }
             args += ["-ramdisk", magiskRamdiskURL(api: inst.api).path]
         case .playStore: break
         }
         args += extra
 
-        let log = logsURL.appendingPathComponent("AndroidManager-\(inst.id).log")
+        let log = logsURL.appendingPathComponent("MultiP-latform-\(inst.id).log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
-        guard let handle = try? FileHandle(forWritingTo: log) else { notice = "Cannot write \(log.path)"; return false }
+        guard let handle = try? FileHandle(forWritingTo: log) else { say(L("mStartFail", inst.displayName), bad: true); return false }
         let p = Process()
         p.executableURL = emulatorURL
         p.arguments = args
-        p.environment = toolEnvironment()
+        p.environment = toolEnvironment().merging(dockIconEnvironment(inst)) { $1 }
         p.standardOutput = handle
         p.standardError = handle
         p.standardInput = FileHandle.nullDevice
+        // The emulator names the reason when it gives up, most often a full disk.
+        p.terminationHandler = { [weak self] _ in
+            guard let text = try? String(contentsOf: log, encoding: .utf8),
+                  let line = text.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("FATAL") }) else { return }
+            let why = text.contains("Not enough space") ? L("mNoSpace") : line.drop { $0 != "|" }.dropFirst().trimmingCharacters(in: .whitespaces)
+            Task { @MainActor in self?.log(why); self?.say("\(inst.displayName): \(why)", bad: true) }
+        }
         do {
             try p.run()
-            notice = "Starting \(inst.displayName)…"
+            say(L("mStarting", inst.displayName))
             if let i = instances.firstIndex(where: { $0.id == inst.id }) { instances[i].running = true }
+            if inst.system != nil { Task { await joinWiFi(inst.id) } }
             return true
-        } catch { notice = "Could not start \(inst.displayName): \(error.localizedDescription)"; return false }
+        } catch { say(L("mStartFail", inst.displayName), bad: true); return false }
     }
 
     func stop(_ inst: Instance) {
         // SIGTERM lets the emulator save its quick-boot snapshot and exit.
         guard let pid = inst.pid else { return }
         kill(pid, SIGTERM)
-        notice = "Closing \(inst.displayName)…"
+        say(L("mStopping", inst.displayName))
     }
 
     // MARK: Delete / clone / settings
 
+    /// Erases a device for good. The window never calls this; it moves devices to the Trash.
     func delete(_ inst: Instance) {
-        guard !inst.running else { notice = "Close \(inst.displayName) first."; return }
-        let fm = FileManager.default
-        try? fm.removeItem(at: inst.dir)
-        try? fm.removeItem(at: avdRootURL.appendingPathComponent("\(inst.id).ini"))
+        guard !inst.running else { return }
+        try? FileManager.default.removeItem(at: inst.dir)
+        try? FileManager.default.removeItem(at: avdRootURL.appendingPathComponent("\(inst.id).ini"))
         diskCache[inst.id] = nil
-        notice = "Deleted \(inst.displayName)."
         reload()
+    }
+
+    // MARK: Trash
+
+    private var trashURL: URL { supportURL.appendingPathComponent("Trash") }
+
+    func moveToTrash(_ inst: Instance) {
+        guard !inst.running else { say(L("needOff"), bad: true); return }
+        let fm = FileManager.default
+        let box = trashURL.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(inst.id)")
+        do {
+            try fm.createDirectory(at: box, withIntermediateDirectories: true)
+            // The folder keeps its name, so the box always says which device it holds.
+            try fm.moveItem(at: inst.dir, to: box.appendingPathComponent("\(inst.id).avd"))
+            try fm.removeItem(at: avdRootURL.appendingPathComponent("\(inst.id).ini"))
+            diskCache[inst.id] = nil
+            say(L("mTrashed", inst.displayName))
+        } catch { say(L("mMoveFail", inst.displayName), bad: true) }
+        reload()
+    }
+
+    private func readTrash() {
+        let fm = FileManager.default
+        trash = ((try? fm.contentsOfDirectory(at: trashURL, includingPropertiesForKeys: nil)) ?? []).compactMap { box in
+            guard let avd = (try? fm.contentsOfDirectory(at: box, includingPropertiesForKeys: nil))?.first(where: { $0.pathExtension == "avd" }),
+                  let ms = Double(box.lastPathComponent.prefix(while: \.isNumber)) else { return nil }
+            let cfg = parseIni(avd.appendingPathComponent("config.ini"))
+            let id = avd.deletingPathExtension().lastPathComponent, img = imageOf(cfg)
+            return TrashItem(url: box, avd: id, name: cfg["avd.ini.displayname"] ?? id, api: img.api, tag: img.tag,
+                             width: Int(cfg["hw.lcd.width"] ?? "") ?? 1080, height: Int(cfg["hw.lcd.height"] ?? "") ?? 2400,
+                             date: Date(timeIntervalSince1970: ms / 1000), systemID: systemID(avd))
+        }.sorted { $0.date > $1.date }
+    }
+
+    func restore(_ t: TrashItem) {
+        let fm = FileManager.default
+        let id = uniqueID(from: t.avd)
+        let dir = avdRootURL.appendingPathComponent("\(id).avd")
+        do {
+            try fm.moveItem(at: t.url.appendingPathComponent("\(t.avd).avd"), to: dir)
+            if id != t.avd {
+                // Its old name was taken meanwhile; a saved state names the old path.
+                try? fm.removeItem(at: dir.appendingPathComponent("snapshots"))
+                try editIni(dir.appendingPathComponent("config.ini"), set: ["AvdId": id])
+            }
+            try writeIni(id: id, dir: dir, api: t.api)
+            try? fm.removeItem(at: t.url)
+            say(L("mRestored", t.name))
+        } catch { say(L("mMoveFail", t.name), bad: true) }
+        reload()
+    }
+
+    func emptyTrash() {
+        let boxes = trash.map(\.url)
+        trash = []
+        Task.detached {
+            boxes.forEach { try? FileManager.default.removeItem(at: $0) }
+            await MainActor.run { self.say(L("mEmptied")); self.readTrash() }
+        }
+    }
+
+    private func writeIni(id: String, dir: URL, api: Int) throws {
+        try "avd.ini.encoding=UTF-8\npath=\(dir.path)\npath.rel=avd/\(id).avd\ntarget=\(api == 37 ? "android-37.0" : "android-\(api)")\n"
+            .write(to: avdRootURL.appendingPathComponent("\(id).ini"), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: Tools for a running device
+
+    /// Starts the device if it is off, waits for Android, then installs each file.
+    func installAPKs(_ inst: Instance, _ files: [URL]) async {
+        let apks = files.filter { $0.pathExtension.lowercased() == "apk" }
+        guard !apks.isEmpty, !busy.contains(inst.id) else { return }
+        busy.insert(inst.id); defer { busy.remove(inst.id) }
+        if !inst.running, !launch(inst) { return }
+        say(L("mWaitBoot", inst.displayName))
+        guard let serial = await waitForBoot(inst.id) else { say(L("mStartFail", inst.displayName), bad: true); return }
+        var good: [String] = []
+        for f in apks {
+            say(L("mInstalling", f.lastPathComponent))
+            let r = await runTool(adbURL(), ["-s", serial, "install", "-r", f.path], timeout: 300)
+            guard r.status == 0, r.output.contains("Success") else {
+                // adb explains itself as "Failure [INSTALL_FAILED_…]".
+                let why = r.output.range(of: "INSTALL_[A-Z_]+", options: .regularExpression).map { String(r.output[$0]) } ?? "adb \(r.status)"
+                say(L("mInstallFail", f.lastPathComponent, why), bad: true); return
+            }
+            good.append(f.deletingPathExtension().lastPathComponent)
+        }
+        say(L("mInstalled", good.joined(separator: ", ")))
+    }
+
+    @discardableResult
+    func screenshot(_ inst: Instance, to folder: URL? = nil) async -> URL? {
+        guard !busy.contains(inst.id) else { return nil }
+        busy.insert(inst.id); defer { busy.remove(inst.id) }
+        guard let serial = await waitForBoot(inst.id, timeout: 30) else { say(L("mShotFail"), bad: true); return nil }
+        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let dest = (folder ?? homeURL.appendingPathComponent("Desktop"))
+            .appendingPathComponent("\(sanitizedID(inst.displayName)) \(df.string(from: Date())).png")
+        // Straight to the Mac: on Android 12 screencap may not write to /sdcard.
+        let r = await runTool(URL(fileURLWithPath: "/bin/sh"),
+                              ["-c", "\"$1\" -s \"$2\" exec-out screencap -p > \"$3\"", "sh", adbURL().path, serial, dest.path], timeout: 30)
+        let png = (try? Data(contentsOf: dest))?.starts(with: [0x89, 0x50, 0x4E, 0x47]) ?? false
+        guard r.status == 0, png else {
+            try? FileManager.default.removeItem(at: dest)
+            say(L("mShotFail"), bad: true); return nil
+        }
+        say(L("mShot"))
+        return dest
+    }
+
+    // MARK: Android versions on disk
+
+    func users(api: Int, tag: String) -> Int {
+        instances.filter { $0.system == nil && $0.api == api && $0.kind.tag == tag }.count + trash.filter { $0.api == api && $0.tag == tag }.count
+    }
+
+    func removeImage(api: Int, kind: Kind) {
+        guard users(api: api, tag: kind.tag) == 0 else { say(L("inUse"), bad: true); return }
+        do {
+            try FileManager.default.trashItem(at: imageDir(api: api, tag: kind.tag), resultingItemURL: nil)
+            say(L("mImgGone", "Android \(versionName(api))"))
+        } catch { say(L("mMoveFail", "Android \(versionName(api))"), bad: true) }
+    }
+
+    func users(_ s: InstalledSystem) -> Int {
+        instances.filter { $0.system?.id == s.id }.count + trash.filter { $0.systemID == s.id }.count
+    }
+
+    func removeSystem(_ s: InstalledSystem) {
+        guard users(s) == 0 else { say(L("inUse"), bad: true); return }
+        do { try FileManager.default.trashItem(at: s.dir, resultingItemURL: nil); say(L("mImgGone", s.name)) }
+        catch { say(L("mMoveFail", s.name), bad: true) }
+        reload()
+    }
+
+    func download(version: AndroidVersion, kind: Kind) async {
+        guard !jobRunning else { return }
+        begin("\(version.title) · \(kind == .root ? "Root" : "Play Store")"); defer { jobRunning = false }
+        jobFailed = !(await fetchImage(version: version, kind: kind))
+        if !jobFailed { log(L("done")) }
+        objectWillChange.send()
+    }
+
+    private func begin(_ title: String) { jobTitle = title; progress = []; percent = nil; jobRunning = true; jobFailed = false }
+
+    private func fetchImage(version: AndroidVersion, kind: Kind) async -> Bool {
+        if imageInstalled(api: version.api, kind: kind) { return true }
+        return await fetchPackage("system-images;android-\(version.api);\(kind.tag);arm64-v8a", check: imageDir(api: version.api, tag: kind.tag))
+    }
+
+    private func fetchPackage(_ pkg: String, check dir: URL) async -> Bool {
+        log("Downloading \(pkg). This happens once per version.")
+        _ = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", "--licenses"], stdin: String(repeating: "y\n", count: 30))
+        let r = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", pkg]) { line in
+            Task { @MainActor in self.log(line) }
+        }
+        percent = nil
+        guard r.status == 0, FileManager.default.fileExists(atPath: dir.appendingPathComponent("system.img").path) else { log("Download failed."); return false }
+        return true
     }
 
     private func uniqueID(from base: String) -> String {
@@ -201,11 +384,11 @@ final class InstanceStore: ObservableObject {
     /// several times at once. The copy is an APFS clone (`cp -c`): instant, and
     /// it only costs disk for what each copy later changes.
     func clone(_ inst: Instance, count: Int) async {
-        for k in 1...max(1, count) {
+        for _ in 1...max(1, count) {
             let newID = uniqueID(from: inst.id)
             let newDir = avdRootURL.appendingPathComponent("\(newID).avd")
             let r = await runTool(URL(fileURLWithPath: "/bin/cp"), ["-c", "-R", inst.dir.path, newDir.path])
-            guard r.status == 0 else { notice = "Clone failed: \(r.output)"; return }
+            guard r.status == 0 else { say(L("mCloneFail", inst.displayName), bad: true); return }
             let fm = FileManager.default
             // Locks and quick-boot state belong to the original; a copy must not
             // inherit either. Its first start is a cold boot.
@@ -214,24 +397,18 @@ final class InstanceStore: ObservableObject {
                     || u.lastPathComponent == "snapshots" || u.lastPathComponent == "hardware-qemu.ini"
                     || u.lastPathComponent == "multiinstance.lock" { try? fm.removeItem(at: u) }
             }
-            let name = "\(inst.displayName) #\(k + (instances.filter { $0.displayName.hasPrefix(inst.displayName + " #") }.count))"
+            let taken = Set(instances.map(\.displayName))
+            let name = (2...).lazy.map { "\(inst.displayName) #\($0)" }.first { !taken.contains($0) }!
             try? editIni(newDir.appendingPathComponent("config.ini"),
                          set: ["AvdId": newID, "avd.ini.displayname": name])
-            let ini = """
-                avd.ini.encoding=UTF-8
-                path=\(newDir.path)
-                path.rel=avd/\(newID).avd
-                target=android-\(inst.api)
-
-                """
-            try? ini.write(to: avdRootURL.appendingPathComponent("\(newID).ini"), atomically: true, encoding: .utf8)
+            try? writeIni(id: newID, dir: newDir, api: inst.api)
             reload()
         }
-        notice = "Cloned \(inst.displayName) ×\(count)."
+        say(L("mCloned", count))
     }
 
     func apply(_ inst: Instance, name: String, ram: Int, cores: Int, resolution: Resolution) {
-        guard !inst.running else { notice = "Close \(inst.displayName) to change its settings."; return }
+        guard !inst.running else { say(L("needOff"), bad: true); return }
         do {
             // A device skin pins the window to its own size, so drop it when the
             // resolution changes and let the framebuffer set the window.
@@ -243,14 +420,22 @@ final class InstanceStore: ObservableObject {
                               "hw.lcd.density": String(resolution.density),
                               "showDeviceFrame": "no"],
                         remove: ["skin.name", "skin.path"])
-            notice = "Saved settings for \(name)."
-        } catch { notice = "Could not save: \(error.localizedDescription)" }
+            say(L("mSaved"))
+        } catch { say(L("mSaveFail"), bad: true) }
         reload()
     }
 
     // MARK: New instance (with download when the image is missing)
 
-    private func log(_ s: String) { progress.append(s); if progress.count > 400 { progress.removeFirst(100) } }
+    private func log(_ s: String) {
+        // sdkmanager redraws "[====   ] 34% Downloading…" many times a second: that is
+        // the bar, not a line of the log.
+        if s.hasPrefix("["), let m = s.range(of: "[0-9]+(?=%)", options: .regularExpression), let p = Double(s[m]) {
+            if percent != p { percent = p }
+            return
+        }
+        progress.append(s); if progress.count > 400 { progress.removeFirst(100) }
+    }
 
     private func adbURL() -> URL { sdkURL.appendingPathComponent("platform-tools/adb") }
 
@@ -258,7 +443,6 @@ final class InstanceStore: ObservableObject {
     private func waitForBoot(_ id: String, timeout: TimeInterval = 360) async -> String? {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            try? await Task.sleep(for: .seconds(4))
             let listing = await runTool(adbURL(), ["devices"]).output
             // With the Magisk ramdisk, adbd restarts early in boot and the host's
             // adb server is left holding a dead "offline" connection to a device
@@ -275,8 +459,22 @@ final class InstanceStore: ObservableObject {
                 let done = await runTool(adbURL(), ["-s", s, "shell", "getprop", "sys.boot_completed"]).output
                 if done.trimmingCharacters(in: .whitespacesAndNewlines) == "1" { return s }
             }
+            try? await Task.sleep(for: .seconds(3))
         }
         return nil
+    }
+
+    /// Google's Android knows the emulator's own network; other systems have to be told.
+    /// They remember it afterwards.
+    private func joinWiFi(_ id: String) async {
+        guard let serial = await waitForBoot(id) else { return }
+        for _ in 0..<10 {
+            if await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "status"], timeout: 15).output.contains("connected to") { return }
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "connect-network", "AndroidWifi", "open"], timeout: 15)
+            // Android 13 keeps that command for root; a suggestion is open to everyone.
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "add-suggestion", "AndroidWifi", "open"], timeout: 15)
+            try? await Task.sleep(for: .seconds(8))
+        }
     }
 
     private func runningPID(_ id: String) async -> Int32? {
@@ -307,7 +505,7 @@ final class InstanceStore: ObservableObject {
     /// so it runs from a working copy.
     private func rootAVDWorkdir() -> URL? {
         let fm = FileManager.default
-        let work = homeURL.appendingPathComponent("Library/Application Support/AndroidManager/rootAVD")
+        let work = supportURL.appendingPathComponent("rootAVD")
         if fm.fileExists(atPath: work.appendingPathComponent("rootAVD.sh").path) { return work }
         guard let res = Bundle.main.resourceURL?.appendingPathComponent("rootAVD"),
               fm.fileExists(atPath: res.appendingPathComponent("rootAVD.sh").path) else { return nil }
@@ -477,32 +675,35 @@ final class InstanceStore: ObservableObject {
         return false
     }
 
-    func create(version: AndroidVersion, kind: Kind, name: String, ram: Int, cores: Int, resolution: Resolution) async {
-        jobTitle = "New \(version.title) · \(kind.rawValue)"
-        progress = []; jobRunning = true; jobFailed = false
+    func create(version: AndroidVersion, kind: Kind, name: String, ram: Int, cores: Int, resolution: Resolution, count: Int = 1) async {
+        guard !jobRunning else { return }
+        begin("\(version.title) · \(kind.rawValue)")
         defer { jobRunning = false }
 
         let pkg = "system-images;android-\(version.api);\(kind.tag);arm64-v8a"
-        if !imageInstalled(api: version.api, kind: kind) {
-            log("Downloading \(pkg) (about 1.5–2 GB). This happens once per version.")
-            _ = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", "--licenses"], stdin: String(repeating: "y\n", count: 30))
-            let r = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", pkg]) { line in
-                Task { @MainActor in self.log(line) }
-            }
-            guard r.status == 0, imageInstalled(api: version.api, kind: kind) else {
-                log("Download failed."); jobFailed = true; return
-            }
-        } else { log("Image already installed.") }
+        guard await fetchImage(version: version, kind: kind) else { jobFailed = true; return }
 
-        let id = uniqueID(from: name.isEmpty ? "Android\(version.name)" : name)
+        guard let id = await makeDevice(pkg: pkg, name: name.isEmpty ? version.title : name, ram: ram, cores: cores, resolution: resolution) else { jobFailed = true; return }
+
+        if kind == .playStoreRoot, !(await makeRooted(id: id, api: version.api)) { jobFailed = true; reload(); return }
+        reload()
+        if count > 1, let first = instances.first(where: { $0.id == id }) {
+            log("Making \(count - 1) more…")
+            await clone(first, count: count - 1)
+        }
+        log(L("done"))
+    }
+
+    /// Creates the device and writes its settings; returns its id.
+    private func makeDevice(pkg: String, name: String, ram: Int, cores: Int, resolution: Resolution, system: InstalledSystem? = nil) async -> String? {
+        let id = uniqueID(from: name)
         log("Creating device \(id)…")
         let r = await runTool(avdManagerURL, ["create", "avd", "-n", id, "-k", pkg, "-d", "pixel_6", "--force"], stdin: "no\n")
-        guard r.status == 0 else { log(r.output); jobFailed = true; return }
-
+        guard r.status == 0 else { log(r.output); return nil }
         let dir = avdRootURL.appendingPathComponent("\(id).avd")
         do {
             try editIni(dir.appendingPathComponent("config.ini"),
-                        set: ["avd.ini.displayname": name.isEmpty ? id : name,
+                        set: ["avd.ini.displayname": name,
                               "hw.ramSize": String(ram), "hw.cpu.ncore": String(cores),
                               "hw.keyboard": "yes", "hw.gpu.enabled": "yes",
                               "hw.lcd.width": String(resolution.width),
@@ -510,10 +711,95 @@ final class InstanceStore: ObservableObject {
                               "hw.lcd.density": String(resolution.density),
                               "showDeviceFrame": "no"],
                         remove: ["skin.name", "skin.path"])
-        } catch { log("Could not write settings: \(error)"); jobFailed = true; return }
+            if let system { try system.id.write(to: systemFlagURL(dir), atomically: true, encoding: .utf8) }
+        } catch { log("Could not write settings: \(error)"); return nil }
+        return id
+    }
 
-        if kind == .playStoreRoot, !(await makeRooted(id: id, api: version.api)) { jobFailed = true; reload(); return }
-        log("Done.")
-        reload()
+    // MARK: Other systems
+
+    enum SystemSource { case ready(InstalledSystem), build(SystemBuild), file(URL, MakerSystem, api: Int) }
+
+    func create(system source: SystemSource, name: String, ram: Int, cores: Int, resolution: Resolution, count: Int = 1) async {
+        guard !jobRunning else { return }
+        let api: Int
+        switch source {
+        case .ready(let s): api = s.api; begin(s.name)
+        case .build(let b): api = b.api; begin(b.name)
+        case .file(_, let m, let a): api = a; begin("\(m.name) · Android \(versionName(a))")
+        }
+        defer { jobRunning = false; percent = nil; reload() }
+        do {
+            let pkg = "system-images;\(basePath(api));default;arm64-v8a"
+            if !FileManager.default.fileExists(atPath: baseDir(api).appendingPathComponent("system.img").path) {
+                guard await fetchPackage(pkg, check: baseDir(api)) else { throw SetupError("Google's base for this Android version did not download.") }
+            }
+            var sys: InstalledSystem
+            switch source {
+            case .ready(let s): sys = s
+            case .build(let b):
+                sys = InstalledSystem(id: b.id, name: b.name, api: b.api, short: "L", family: "LineageOS", starts: true)
+                if !systems.contains(where: { $0.id == b.id }) {
+                    let file = try await fetch(b)
+                    log("Putting \(b.name) into the emulator image…")
+                    try await SystemImage.build(sys, base: baseDir(api), file: file)
+                    try? FileManager.default.removeItem(at: file)
+                }
+            case .file(let file, let m, let a):
+                let base = sanitizedID("\(m.name)-\(versionName(a))"), taken = Set(systems.map(\.id))
+                let id = taken.contains(base) ? (2...).lazy.map { "\(base)-\($0)" }.first { !taken.contains($0) }! : base
+                sys = InstalledSystem(id: id, name: "\(m.name) \(versionName(a))\(id == base ? "" : " #" + id.split(separator: "-").last!)", api: a, short: m.short, family: m.name)
+                log("Putting \(file.lastPathComponent) into the emulator image…")
+                try await SystemImage.build(sys, base: baseDir(api), file: file)
+            }
+            systems = installedSystems()
+            guard let id = await makeDevice(pkg: pkg, name: name.isEmpty ? sys.name : name, ram: ram, cores: cores, resolution: resolution, system: sys) else {
+                throw SetupError("The device was not created.")
+            }
+            reload()
+            guard let inst = instances.first(where: { $0.id == id }) else { throw SetupError("The device was not created.") }
+            if count > 1 { log("Making \(count - 1) more…"); await clone(inst, count: count - 1) }
+            if sys.starts != true {
+                // Nobody has tried this file in the emulator, so find out now.
+                log("First start, to see whether this system works here (up to 5 minutes)…")
+                let up = launch(inst) ? await waitForBoot(id, timeout: 300) : nil
+                sys.starts = up != nil
+                try? sys.save(in: sys.dir)
+                if up == nil { await stopAndWait(id); throw SetupError(L("sysNoStart", sys.name)) }
+            }
+            log(L("done"))
+        } catch { log(error.localizedDescription); jobFailed = true }
+    }
+
+    /// Downloads with resume: these servers often break a connection off half-way.
+    private func fetch(_ b: SystemBuild) async throws -> URL {
+        let fm = FileManager.default, dir = systemsURL.appendingPathComponent(".downloads")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let first = b.urls.first else { throw SetupError("No address for \(b.name).") }
+        let file = dir.appendingPathComponent("\(b.id).\(first.pathExtension)")
+        func size() -> Double { ((try? fm.attributesOfItem(atPath: file.path))?[.size] as? Double) ?? 0 }
+        let watch = Task { while !Task.isCancelled { percent = min(99, size() / (b.gb * 1e9) * 100); try? await Task.sleep(for: .seconds(1)) } }
+        defer { watch.cancel(); percent = nil }
+        for url in b.urls {
+            log("Downloading \(url.lastPathComponent) from \(url.host() ?? "")…")
+            var stuck = 0
+            while stuck < 4 {
+                let before = size()
+                let r = await runTool(URL(fileURLWithPath: "/usr/bin/curl"),
+                                      ["-fL", "-sS", "-C", "-", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "60", "-o", file.path, url.absoluteString])
+                // 22 on a file that has begun: the server has nothing after what is here.
+                if r.status == 0 || (r.status == 22 && before > 0) { break }
+                stuck = size() > before ? 0 : stuck + 1
+                log("The connection broke off, going on from \(bytes(Int64(size()))).")
+                try? await Task.sleep(for: .seconds(2))
+            }
+            guard stuck < 4 else { continue }
+            log("Checking the file…")
+            let sum = await runTool(URL(fileURLWithPath: "/usr/bin/shasum"), ["-a", "256", file.path]).output.prefix(64)
+            if sum == b.sha256 { return file }
+            log("The file is not the expected one.")
+            try? fm.removeItem(at: file)
+        }
+        throw SetupError("\(b.name) did not download.")
     }
 }

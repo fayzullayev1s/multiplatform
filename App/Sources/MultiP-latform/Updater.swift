@@ -2,11 +2,12 @@ import Foundation
 import AppKit
 
 // Auto-update from GitHub releases: on launch the app reads the latest release of
-// smoker070/multiemu. When it is newer, the footer offers "Update now", which
+// its repository. When it is newer, the footer offers "Update now", which
 // downloads the DMG, checks its SHA-256 against the digest GitHub publishes for
 // the asset, swaps the app bundle and restarts.
 
-let releasesAPI = URL(string: "https://api.github.com/repos/smoker070/multiemu/releases/latest")!
+/// By the repository's number: it stays the same when the repository or its owner is renamed.
+let releasesAPI = URL(string: "https://api.github.com/repositories/1348913020/releases/latest")!
 
 var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
@@ -36,14 +37,25 @@ final class Updater: ObservableObject {
     @Published var status = ""
     @Published var busy = false
 
+    @Published var checked = ""    // answer to a check the person asked for
+
+    func checkNow() async {
+        checked = L("checking")
+        await check()
+        checked = reached ? (available == nil ? L("upToDate") : "") : L("updFail")
+    }
+    private var reached = false
+
     func check() async {
+        reached = false
         var req = URLRequest(url: releasesAPI)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("Multiemu/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("MultiP-latform/\(appVersion)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
-              let rel = try? JSONDecoder().decode(Release.self, from: data),
-              rel.dmg != nil, isNewer(rel.version, than: appVersion) else { return }
+              let rel = try? JSONDecoder().decode(Release.self, from: data) else { return }
+        reached = true
+        guard rel.dmg != nil, isNewer(rel.version, than: appVersion) else { return }
         available = rel
     }
 
@@ -51,10 +63,10 @@ final class Updater: ObservableObject {
         guard let rel = available, let asset = rel.dmg else { return }
         busy = true; defer { busy = false }
         let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("multiemu-update-\(UUID().uuidString)")
+        let work = fm.temporaryDirectory.appendingPathComponent("multip-latform-update-\(UUID().uuidString)")
         do {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
-            status = "Downloading Multiemu \(rel.version)…"
+            status = "Downloading MultiP-latform \(rel.version)…"
             let (tmp, resp) = try await URLSession.shared.download(from: asset.browser_download_url)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw SetupError("Download failed.") }
             let dmg = work.appendingPathComponent(asset.name)
@@ -71,11 +83,11 @@ final class Updater: ObservableObject {
             let a = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"),
                                   ["attach", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
             guard a.status == 0 else { throw SetupError("Could not open the update.") }
-            let staged = work.appendingPathComponent("Multiemu.app")
-            let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("Multiemu.app").path, staged.path])
+            let staged = work.appendingPathComponent("MultiP-latform.app")
+            let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("MultiP-latform.app").path, staged.path])
             _ = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"), ["detach", mount.path, "-force"])
-            guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/Multiemu").path) else {
-                throw SetupError("The update has no Multiemu app inside.")
+            guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/MultiP-latform").path) else {
+                throw SetupError("The update has no MultiP-latform app inside.")
             }
 
             // A detached helper waits for this app to quit, swaps the bundle, and

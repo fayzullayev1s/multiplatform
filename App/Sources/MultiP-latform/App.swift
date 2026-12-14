@@ -1,12 +1,30 @@
 import SwiftUI
 
 @main
-struct MultiemuApp: App {
+struct MultiPLatformApp: App {
     @StateObject private var store = InstanceStore()
     @StateObject private var updater = Updater()
     @StateObject private var setup = SetupModel()
+    @StateObject private var prefs = Prefs.shared
 
     init() {
+        OldName.bring()
+        // --draw-icon S24 out.png: the Dock icon as a file, for looking at it.
+        if let i = CommandLine.arguments.firstIndex(of: "--draw-icon"), i + 2 < CommandLine.arguments.count {
+            try? drawDeviceIcon(CommandLine.arguments[i + 1])?.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 2]))
+            exit(0)
+        }
+        // --make-system <id> <api> <base image folder> <file>: builds a system without the window.
+        if let i = CommandLine.arguments.firstIndex(of: "--make-system"), i + 4 < CommandLine.arguments.count {
+            let a = CommandLine.arguments
+            Task {
+                do {
+                    try await SystemImage.build(InstalledSystem(id: a[i + 1], name: a[i + 1], api: Int(a[i + 2]) ?? 0, short: "T", family: "Test"),
+                                                base: URL(fileURLWithPath: a[i + 3]), file: URL(fileURLWithPath: a[i + 4]))
+                    print("made \(a[i + 1])"); fflush(stdout); exit(0)
+                } catch { print("FAILED \(error.localizedDescription)"); fflush(stdout); exit(1) }
+            }
+        }
         if CommandLine.arguments.contains("--selftest-update") {
             Task { @MainActor in
                 let u = Updater()
@@ -34,6 +52,20 @@ struct MultiemuApp: App {
                 fflush(stdout); exit(code)
             }
         }
+        // --selftest-system <build id>: downloads, builds and starts one system of the list.
+        if let id = launchArg("--selftest-system") {
+            Task { @MainActor in
+                let code = await runSystemSelfTest(id: id)
+                fflush(stdout); exit(code)
+            }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--selftest-tools"), i + 3 < CommandLine.arguments.count {
+            let a = CommandLine.arguments
+            Task { @MainActor in
+                let code = await runToolsSelfTest(source: a[i + 1], apk: a[i + 2], package: a[i + 3])
+                fflush(stdout); exit(code)
+            }
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--selftest-settings"), i + 1 < CommandLine.arguments.count {
             let source = CommandLine.arguments[i + 1]
             Task { @MainActor in
@@ -50,16 +82,19 @@ struct MultiemuApp: App {
         }
     }
     var body: some Scene {
-        Window("Multiemu", id: "main") {
-            ManagerView()
+        Window("MultiP-latform", id: "main") {
+            RootView()
                 .environmentObject(store)
                 .environmentObject(updater)
                 .environmentObject(setup)
+                .environmentObject(prefs)
                 .task { await updater.check() }
-                .frame(minWidth: 1080, minHeight: 560)
-                .preferredColorScheme(.dark)
+                .task { if let c = launchArg("--clicks") { await playClicks(c) } }
+                .onAppear { prefs.applyLook() }
+                .frame(minWidth: 900, minHeight: 600)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1120, height: 640)
+        .defaultSize(width: 1120, height: 720)
     }
 }

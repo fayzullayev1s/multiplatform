@@ -4,12 +4,12 @@ import SwiftUI
 // MARK: - Paths
 
 let homeURL = FileManager.default.homeDirectoryForCurrentUser
-/// Google's standard SDK location (the one Android Studio uses). MULTIEMU_SDK_ROOT
+/// Google's standard SDK location (the one Android Studio uses). MULTIP_LATFORM_SDK_ROOT
 /// overrides it, which is how the first-run setup is tested on a clean folder.
-let sdkURL = ProcessInfo.processInfo.environment["MULTIEMU_SDK_ROOT"].map { URL(fileURLWithPath: $0) }
+let sdkURL = ProcessInfo.processInfo.environment["MULTIP_LATFORM_SDK_ROOT"].map { URL(fileURLWithPath: $0) }
     ?? homeURL.appendingPathComponent("Library/Android/sdk")
-let supportURL = ProcessInfo.processInfo.environment["MULTIEMU_SUPPORT"].map { URL(fileURLWithPath: $0) }
-    ?? homeURL.appendingPathComponent("Library/Application Support/Multiemu")
+let supportURL = ProcessInfo.processInfo.environment["MULTIP_LATFORM_SUPPORT"].map { URL(fileURLWithPath: $0) }
+    ?? homeURL.appendingPathComponent("Library/Application Support/MultiP-latform")
 let avdRootURL = homeURL.appendingPathComponent(".android/avd")
 let emulatorURL = sdkURL.appendingPathComponent("emulator/emulator")
 let avdManagerURL = sdkURL.appendingPathComponent("cmdline-tools/latest/bin/avdmanager")
@@ -34,7 +34,7 @@ let androidVersions: [AndroidVersion] = [
 ]
 
 func versionName(_ api: Int) -> String {
-    androidVersions.first { $0.api == api }?.name ?? "API \(api)"
+    androidVersions.first { $0.api == api }?.name ?? [36: "16", 37: "17"][api] ?? "API \(api)"
 }
 
 enum Kind: String, CaseIterable, Identifiable {
@@ -48,9 +48,9 @@ enum Kind: String, CaseIterable, Identifiable {
     var isRooted: Bool { self != .playStore }
     var blurb: String {
         switch self {
-        case .playStore: return "Google Play and Chrome. Not rooted."
-        case .playStoreRoot: return "Google Play and Chrome, rooted with Magisk (`su`). Apps may detect root."
-        case .root: return "Google's userdebug build: `adb root` and a writable /system. No Play Store app."
+        case .playStore: return L("kPlay")
+        case .playStoreRoot: return L("kPlayRoot")
+        case .root: return L("kRoot")
         }
     }
 }
@@ -82,14 +82,40 @@ struct Resolution: Identifiable, Hashable {
     let label: String
     let width: Int, height: Int, density: Int
     var id: String { label }
+    var size: String { "\(width) × \(height)" }
 }
+
+/// Plain sizes, not phone models: a size does not change the system inside.
 let resolutions: [Resolution] = [
-    .init(label: "Phone 1080 × 2400 (420 dpi)", width: 1080, height: 2400, density: 420),
-    .init(label: "Phone 720 × 1600 (320 dpi)", width: 720, height: 1600, density: 320),
-    .init(label: "Tablet 1280 × 800 (240 dpi)", width: 800, height: 1280, density: 240),
-    .init(label: "Tablet 1600 × 2560 (320 dpi)", width: 1600, height: 2560, density: 320),
-    .init(label: "Widescreen 1920 × 1080 (240 dpi)", width: 1920, height: 1080, density: 240),
+    .init(label: "scrFull", width: 1080, height: 2400, density: 420),
+    .init(label: "scrSmall", width: 720, height: 1600, density: 300),
+    .init(label: "scrQuad", width: 1440, height: 3120, density: 560),
+    .init(label: "scrTab", width: 800, height: 1280, density: 240),
+    .init(label: "scrTabBig", width: 1600, height: 2560, density: 320),
+    .init(label: "scrWide", width: 1920, height: 1080, density: 240),
 ]
+
+enum Power: CaseIterable { case light, mid, fast
+    var ram: Int { self == .light ? 2048 : self == .mid ? 4096 : 6144 }
+    var cores: Int { self == .light ? 2 : self == .mid ? 4 : 6 }
+    var title: String { L(self == .light ? "pLight" : self == .mid ? "pMid" : "pFast") }
+}
+func ramLabel(_ mb: Int) -> String { mb % 1024 == 0 ? "\(mb / 1024) GB" : "\(mb) MB" }
+func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+
+struct TrashItem: Identifiable, Hashable {
+    let url: URL; let avd: String; let name: String; let api: Int; let tag: String
+    let width: Int, height: Int
+    let date: Date
+    var systemID: String?
+    var id: String { url.lastPathComponent }
+}
+
+/// image.sysdir.1 = system-images/android-31/google_apis_playstore/arm64-v8a/
+func imageOf(_ cfg: [String: String]) -> (api: Int, tag: String) {
+    let p = (cfg["image.sysdir.1"] ?? "").split(separator: "/").map(String.init)
+    return (p.count > 1 ? Int(Double(p[1].replacingOccurrences(of: "android-", with: "")) ?? 0) : 0, p.count > 2 ? p[2] : "")
+}
 
 // MARK: - Instance
 
@@ -105,9 +131,10 @@ struct Instance: Identifiable, Hashable {
     var running = false
     var pid: Int32?
     var diskBytes: Int64?
+    var system: InstalledSystem?   // nil: Google's own Android
 
     var androidLabel: String { "Android \(versionName(api))" }
-    var typeLabel: String { kind.rawValue }
+    var typeLabel: String { system?.name ?? kind.rawValue }
     var resolutionLabel: String { "\(width) × \(height)" }
 }
 
@@ -141,8 +168,10 @@ func runTool(_ url: URL, _ args: [String], stdin: String? = nil,
         let input = Pipe()
         p.standardInput = input
         let collected = LockedString()
+        let ended = DispatchSemaphore(value: 0)
         out.fileHandleForReading.readabilityHandler = { h in
             let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil; ended.signal() }
             guard !data.isEmpty, let s = String(data: data, encoding: .utf8) else { return }
             collected.append(s)
             if let onLine {
@@ -161,6 +190,9 @@ func runTool(_ url: URL, _ args: [String], stdin: String? = nil,
         if let stdin { input.fileHandleForWriting.write(Data(stdin.utf8)) }
         try? input.fileHandleForWriting.close()
         p.waitUntilExit()
+        // A quick tool exits before its last words are read. Something it left running
+        // (adb's server) may keep the pipe open, so the wait has an end.
+        _ = ended.wait(timeout: .now() + 1)
         out.fileHandleForReading.readabilityHandler = nil
         return ToolResult(status: p.terminationStatus, output: collected.value)
     }.value

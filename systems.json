@@ -1,0 +1,68 @@
+[
+  {
+    "id": "lineageos-19.1",
+    "name": "LineageOS 19.1",
+    "api": 31,
+    "gb": 1.32,
+    "sha256": "ddcc75ee3c7af77342c0c6d0a0845024d894e64a2e7be2422416a9a67dd507ab",
+    "urls": [
+      "https://downloads.sourceforge.net/project/andyyan-gsi/lineage-19.x/lineage-19.1-20250606-UNOFFICIAL-arm64_bgN-signed.img.gz"
+    ],
+    "play": true
+  },
+  {
+    "id": "lineageos-20.0",
+    "name": "LineageOS 20.0",
+    "api": 33,
+    "gb": 1.25,
+    "sha256": "48c7c37948c08a5109b599bd0f769d4b6ee69312b200d3005a0e3fa8b97de787",
+    "urls": [
+      "https://downloads.sourceforge.net/project/andyyan-gsi/lineage-20-td/lineage-20.0-20251021-UNOFFICIAL-arm64_bgN-signed.img.gz"
+    ],
+    "play": true
+  },
+  {
+    "id": "lineageos-21.0",
+    "name": "LineageOS 21.0",
+    "api": 34,
+    "gb": 1.43,
+    "sha256": "eb45ab0989a1967cd08606a360f189e68f043a4c3542cba41469498a351853f3",
+    "urls": [
+      "https://downloads.sourceforge.net/project/andyyan-gsi/lineage-21-pre-qpr2-td/lineage-21.0-20261109-UNOFFICIAL-arm64_bgN-signed.img.gz"
+    ],
+    "play": true
+  },
+  {
+    "id": "lineageos-22.2",
+    "name": "LineageOS 22.2",
+    "api": 35,
+    "gb": 1.4,
+    "sha256": "c1ce4ff08362e831f9237fe2e233191fef0f7dac9a8699b0fa135aa5f65e44e4",
+    "urls": [
+      "https://downloads.sourceforge.net/project/andyyan-gsi/lineage-22-light/lineage-22.2-20250621-UNOFFICIAL-gsi_arm64_gN-signed.img.gz"
+    ],
+    "play": true
+  },
+  {
+    "id": "lineageos-23.2",
+    "name": "LineageOS 23.2",
+    "api": 36,
+    "gb": 1.13,
+    "sha256": "25ee6eda545b21aec9299bb69d8a0a3ebb8ebe5a0e1f6b60a40c152cf365e8ee",
+    "urls": [
+      "https://downloads.sourceforge.net/project/andyyan-gsi/lineage-pure-userdebug/lineage-23.2-20260210-UNOFFICIAL-gsi_arm64.img.gz"
+    ],
+    "play": false
+  },
+  {
+    "id": "lineageos-24.0",
+    "name": "LineageOS 24.0",
+    "api": 37,
+    "gb": 1.18,
+    "sha256": "1da78b42fa0b9849805bf561c9839256548c3b42f2bb93d822ff8d30cb6451e3",
+    "urls": [
+      "https://downloads.sourceforge.net/project/andyyan-gsi/lineage-pure-userdebug/lineage-24.0-20261107-UNOFFICIAL-gsi_arm64.img.gz"
+    ],
+    "play": false
+  }
+]

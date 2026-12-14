@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "Multiemu",
+    name: "MultiP-latform",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "Multiemu", path: "Sources/Multiemu")
+        .executableTarget(name: "MultiP-latform", path: "Sources/MultiP-latform")
     ]
 )
