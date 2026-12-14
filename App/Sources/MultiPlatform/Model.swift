@@ -4,12 +4,12 @@ import SwiftUI
 // MARK: - Paths
 
 let homeURL = FileManager.default.homeDirectoryForCurrentUser
-/// Google's standard SDK location (the one Android Studio uses). MULTIP_LATFORM_SDK_ROOT
+/// Google's standard SDK location (the one Android Studio uses). MULTIPLATFORM_SDK_ROOT
 /// overrides it, which is how the first-run setup is tested on a clean folder.
-let sdkURL = ProcessInfo.processInfo.environment["MULTIP_LATFORM_SDK_ROOT"].map { URL(fileURLWithPath: $0) }
+let sdkURL = ProcessInfo.processInfo.environment["MULTIPLATFORM_SDK_ROOT"].map { URL(fileURLWithPath: $0) }
     ?? homeURL.appendingPathComponent("Library/Android/sdk")
-let supportURL = ProcessInfo.processInfo.environment["MULTIP_LATFORM_SUPPORT"].map { URL(fileURLWithPath: $0) }
-    ?? homeURL.appendingPathComponent("Library/Application Support/MultiP-latform")
+let supportURL = ProcessInfo.processInfo.environment["MULTIPLATFORM_SUPPORT"].map { URL(fileURLWithPath: $0) }
+    ?? homeURL.appendingPathComponent("Library/Application Support/MultiPlatform")
 let avdRootURL = homeURL.appendingPathComponent(".android/avd")
 let emulatorURL = sdkURL.appendingPathComponent("emulator/emulator")
 let avdManagerURL = sdkURL.appendingPathComponent("cmdline-tools/latest/bin/avdmanager")

@@ -172,13 +172,13 @@ func runNewRootSelfTest(api: Int) async -> Int32 {
     return failures == 0 ? 0 : 1
 }
 
-/// `MultiP-latform --selftest-tools <source-avd-id> <file.apk> <package>`: clone, Trash and
+/// `MultiPlatform --selftest-tools <source-avd-id> <file.apk> <package>`: clone, Trash and
 /// restore, phone screen, start, install an app, screenshot, stop, Trash, empty.
-/// Run it with MULTIP_LATFORM_SUPPORT pointing at an empty folder, so "empty the Trash"
+/// Run it with MULTIPLATFORM_SUPPORT pointing at an empty folder, so "empty the Trash"
 /// can only ever touch the test's own device.
 @MainActor
 func runToolsSelfTest(source: String, apk: String, package: String) async -> Int32 {
-    guard ProcessInfo.processInfo.environment["MULTIP_LATFORM_SUPPORT"] != nil else { print("set MULTIP_LATFORM_SUPPORT first"); return 2 }
+    guard ProcessInfo.processInfo.environment["MULTIPLATFORM_SUPPORT"] != nil else { print("set MULTIPLATFORM_SUPPORT first"); return 2 }
     let store = InstanceStore()
     var failures = 0
     func check(_ ok: Bool, _ what: String) { print("\(ok ? "PASS" : "FAIL")  \(what)"); fflush(stdout); if !ok { failures += 1 } }
@@ -236,7 +236,7 @@ func runToolsSelfTest(source: String, apk: String, package: String) async -> Int
 
 /// `--selftest-system <build id>`: the New page's own path for a system of the list, then
 /// a start, a check of what runs inside, and the removal of the test device.
-/// Set MULTIP_LATFORM_SUPPORT to a scratch folder to keep the system out of the real one.
+/// Set MULTIPLATFORM_SUPPORT to a scratch folder to keep the system out of the real one.
 @MainActor
 func runSystemSelfTest(id: String) async -> Int32 {
     let store = InstanceStore()

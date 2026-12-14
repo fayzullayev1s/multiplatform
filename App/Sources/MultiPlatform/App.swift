@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct MultiPLatformApp: App {
+struct MultiPlatformApp: App {
     @StateObject private var store = InstanceStore()
     @StateObject private var updater = Updater()
     @StateObject private var setup = SetupModel()
@@ -82,7 +82,7 @@ struct MultiPLatformApp: App {
         }
     }
     var body: some Scene {
-        Window("MultiP-latform", id: "main") {
+        Window("MultiPlatform", id: "main") {
             RootView()
                 .environmentObject(store)
                 .environmentObject(updater)

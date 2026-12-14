@@ -169,7 +169,7 @@ final class InstanceStore: ObservableObject {
         }
         args += extra
 
-        let log = logsURL.appendingPathComponent("MultiP-latform-\(inst.id).log")
+        let log = logsURL.appendingPathComponent("MultiPlatform-\(inst.id).log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: log) else { say(L("mStartFail", inst.displayName), bad: true); return false }
         let p = Process()

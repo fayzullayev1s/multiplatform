@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-// First-run setup: MultiP-latform drives Google's Android emulator and does not ship it.
+// First-run setup: MultiPlatform drives Google's Android emulator and does not ship it.
 // On a Mac without the Android SDK it downloads Google's command-line tools (and a
 // Java runtime if there is none), asks the person to accept Google's licences,
 // then installs the emulator and platform-tools. Android Studio users already
@@ -18,7 +18,7 @@ func findJavaHome() -> String? {
     if !javaCache.value.isEmpty { return javaCache.value }
     let fm = FileManager.default
     // Tests of the first-run setup pretend the Mac has no Java at all.
-    if ProcessInfo.processInfo.environment["MULTIP_LATFORM_TEST_NO_JAVA"] != nil {
+    if ProcessInfo.processInfo.environment["MULTIPLATFORM_TEST_NO_JAVA"] != nil {
         let own = supportURL.appendingPathComponent("jre/Contents/Home").path
         return fm.isExecutableFile(atPath: own + "/bin/java") ? own : nil
     }

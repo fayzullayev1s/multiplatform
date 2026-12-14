@@ -51,5 +51,5 @@ func dockIconEnvironment(_ i: Instance) -> [String: String] {
         if (try? Data(contentsOf: lib)) != code { try code.write(to: lib, options: .atomic) }
         try png.write(to: pic, options: .atomic)
     } catch { return [:] }
-    return ["DYLD_INSERT_LIBRARIES": lib.path, "MULTIP_LATFORM_ICON": pic.path]
+    return ["DYLD_INSERT_LIBRARIES": lib.path, "MULTIPLATFORM_ICON": pic.path]
 }

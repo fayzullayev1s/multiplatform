@@ -50,7 +50,7 @@ final class Updater: ObservableObject {
         reached = false
         var req = URLRequest(url: releasesAPI)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("MultiP-latform/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("MultiPlatform/\(appVersion)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let rel = try? JSONDecoder().decode(Release.self, from: data) else { return }
@@ -63,10 +63,10 @@ final class Updater: ObservableObject {
         guard let rel = available, let asset = rel.dmg else { return }
         busy = true; defer { busy = false }
         let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("multip-latform-update-\(UUID().uuidString)")
+        let work = fm.temporaryDirectory.appendingPathComponent("multiplatform-update-\(UUID().uuidString)")
         do {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
-            status = "Downloading MultiP-latform \(rel.version)…"
+            status = "Downloading MultiPlatform \(rel.version)…"
             let (tmp, resp) = try await URLSession.shared.download(from: asset.browser_download_url)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw SetupError("Download failed.") }
             let dmg = work.appendingPathComponent(asset.name)
@@ -83,11 +83,11 @@ final class Updater: ObservableObject {
             let a = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"),
                                   ["attach", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
             guard a.status == 0 else { throw SetupError("Could not open the update.") }
-            let staged = work.appendingPathComponent("MultiP-latform.app")
-            let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("MultiP-latform.app").path, staged.path])
+            let staged = work.appendingPathComponent("MultiPlatform.app")
+            let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("MultiPlatform.app").path, staged.path])
             _ = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"), ["detach", mount.path, "-force"])
-            guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/MultiP-latform").path) else {
-                throw SetupError("The update has no MultiP-latform app inside.")
+            guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/MultiPlatform").path) else {
+                throw SetupError("The update has no MultiPlatform app inside.")
             }
 
             // A detached helper waits for this app to quit, swaps the bundle, and

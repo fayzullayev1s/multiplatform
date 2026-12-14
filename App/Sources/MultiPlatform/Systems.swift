@@ -5,7 +5,7 @@ import CryptoKit
 //
 // They come as a GSI, a generic system partition that runs on any standard Android base.
 // Google's emulator image is such a base: it keeps its kernel and drivers, and only the
-// "system" partition inside its "super" partition is replaced. MultiP-latform does that on a
+// "system" partition inside its "super" partition is replaced. MultiPlatform does that on a
 // copy, so Google's own image is never changed.
 
 /// A system the app downloads by itself, from the people who build it. Each one was
@@ -69,12 +69,15 @@ struct InstalledSystem: Identifiable, Hashable, Codable {
     var family: String
     var starts: Bool?       // nil until it was started once
     var dir: URL { systemsURL.appendingPathComponent(id) }
-    func save(in folder: URL) throws { try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("multip-latform.json"), options: .atomic) }
+    func save(in folder: URL) throws { try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("multiplatform.json"), options: .atomic) }
 }
 
 let systemsURL = supportURL.appendingPathComponent("Systems")
-func systemFlagURL(_ avdDir: URL) -> URL { avdDir.appendingPathComponent("multip-latform-system") }
-func systemID(_ avdDir: URL) -> String? { try? String(contentsOf: systemFlagURL(avdDir), encoding: .utf8) }
+func systemFlagURL(_ avdDir: URL) -> URL { avdDir.appendingPathComponent("multiplatform-system") }
+func systemID(_ avdDir: URL) -> String? {
+    // The second name is the one version 1.1.0 wrote.
+    [systemFlagURL(avdDir), avdDir.appendingPathComponent("multip-latform-system")].lazy.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.first
+}
 
 /// Google's open-source image ("default", no Google apps) is the base: its kernel and
 /// drivers are free to change, which the Play Store image's licence does not allow.
@@ -83,8 +86,10 @@ func basePath(_ api: Int) -> String { "android-\(api == 37 ? "37.0" : "\(api)")"
 func baseDir(_ api: Int) -> URL { sdkURL.appendingPathComponent("system-images/\(basePath(api))/default/arm64-v8a") }
 
 func installedSystems() -> [InstalledSystem] {
-    ((try? FileManager.default.contentsOfDirectory(at: systemsURL, includingPropertiesForKeys: nil)) ?? []).compactMap {
-        (try? Data(contentsOf: $0.appendingPathComponent("multip-latform.json"))).flatMap { try? JSONDecoder().decode(InstalledSystem.self, from: $0) }
+    ((try? FileManager.default.contentsOfDirectory(at: systemsURL, includingPropertiesForKeys: nil)) ?? []).compactMap { dir in
+        // The second name is the one version 1.1.0 wrote.
+        ["multiplatform.json", "multip-latform.json"].lazy.compactMap { try? Data(contentsOf: dir.appendingPathComponent($0)) }.first
+            .flatMap { try? JSONDecoder().decode(InstalledSystem.self, from: $0) }
     }.sorted { ($0.name, $0.api) < ($1.name, $1.api) }
 }
 
