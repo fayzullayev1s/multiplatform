@@ -1,0 +1,326 @@
+[
+  {
+    "id": "xos-12-7bbe69",
+    "name": "XOS 12",
+    "family": "XOS",
+    "api": 31,
+    "gb": 2.3,
+    "play": true,
+    "sha256": "dcb9629876f7ea0a92c9b63c0aeedbd16ff6f362b23806925953a2027ac2576c",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/XOS/Infinix-Infinix-X6816D-12-240407V163-AB-20241128-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "hyperos-15-296d58",
+    "name": "HyperOS 15",
+    "family": "HyperOS",
+    "api": 35,
+    "gb": 3.3,
+    "play": true,
+    "sha256": "8d23ad672bf8f85cbb7d60e0ecc4c271aa2163960e5416d45c6e6ac9d3d867e8",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/HyperOS/Hyperos-fuxi-15-OS2.0.203.0.VMCCNXM-AB-20250814-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "coloros-15-2eaf50",
+    "name": "ColorOS 15",
+    "family": "ColorOS",
+    "api": 35,
+    "gb": 4.0,
+    "play": true,
+    "sha256": "c410493d45f966dde7fefed1a5ffb540aa291119f5c2fd527553d59d653ee9c2",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/ColorOS/Coloros-OP5E05L1-15-1754319551691-AB-20250917-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "realme-ui-15-4c385c",
+    "name": "realme UI 15",
+    "family": "realme UI",
+    "api": 35,
+    "gb": 4.1,
+    "play": true,
+    "sha256": "51e3e7da02616b0e2153efed88a58fe7c89278d06953f2b1dbc5f3bbb93a4cb8",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/RealmeUI/Realmeui-RE602AL1-15-1745089334405-AB-20250424-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "realme-ui-13-dae450",
+    "name": "realme UI 13",
+    "family": "realme UI",
+    "api": 33,
+    "gb": 2.1,
+    "play": true,
+    "sha256": "10f07619033fcf3f55a10f1066f891539ecda742ba3aa4f3211e8961c2cb79d5",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/RealmeUI/Realmeui-RE87BAL1-13-R.202308310143-AB-20231109-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "xos-13-234814",
+    "name": "XOS 13",
+    "family": "XOS",
+    "api": 33,
+    "gb": 2.3,
+    "play": true,
+    "sha256": "942376be9550713e008aec5615ee937fdfaf491efe890346172fd4d4ad2c57cc",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/XOS/Infinix-Infinix-X6710-13-230111V338-AB-20231019-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "coloros-13-69ce19",
+    "name": "ColorOS 13",
+    "family": "ColorOS",
+    "api": 33,
+    "gb": 2.8,
+    "play": true,
+    "sha256": "42a2d65ea18981add6008e5b150590248febb233aab89a165a4fe67904ae51fc",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/ColorOS/Coloros-OP526D-13-1696318235411-AB-20231207-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "hyperos-13-e87044",
+    "name": "HyperOS 13",
+    "family": "HyperOS",
+    "api": 33,
+    "gb": 2.5,
+    "play": false,
+    "sha256": "078e27c00cb0ec9e908cd25aa1ded629d1873ddfd3f75247b5ab8d2a245f11e3",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/HyperOS/Hyperos-mona-13-V816.0.2.0.TKVCNXM-AB-20240222-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "miui-13-a757c4",
+    "name": "MIUI 13",
+    "family": "MIUI",
+    "api": 33,
+    "gb": 2.4,
+    "play": true,
+    "sha256": "9a751cd3493007a4b1c2a33cbbbaf9c6d8ab86e93bf20798f6273cdff3c000e5",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/MIUI/Miui-cupid-13-V13.0.4.0.TLCMIXM-AB-20241215-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "coloros-12-af0d30",
+    "name": "ColorOS 12",
+    "family": "ColorOS",
+    "api": 31,
+    "gb": 1.2,
+    "play": true,
+    "sha256": "fa59f4eb6c9a9f4cd24aba28b268d90c80a39671927b16f8e7799ee0d98ed60e",
+    "urls": [
+      "https://downloads.sourceforge.net/project/nippongsi/Generic/ColorOS-12.0-AB-12-20220829-NipponGSI.img.7z"
+    ]
+  },
+  {
+    "id": "hyperos-16-8a7e7b",
+    "name": "HyperOS 16",
+    "family": "HyperOS",
+    "api": 36,
+    "gb": 3.5,
+    "play": true,
+    "sha256": "2b95c82d88b7b8b3e707031db52f97e69f54f944613881264ca1979db7a0a2dd",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/HyperOS/Hyperos-dijun-16-OS3.0.9.0.WODCNXM-AB-20260114-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "nothing-os-15-d95094",
+    "name": "Nothing OS 15",
+    "family": "Nothing OS",
+    "api": 35,
+    "gb": 2.0,
+    "play": true,
+    "sha256": "cec04762a301e276a523d4e9bd48786197b0fb29e3f413de06167d59553eb584",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Nothing/Nothing-Galaga-15-2505071139-AB-20250717-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "hios-15-4b48b8",
+    "name": "HiOS 15",
+    "family": "HiOS",
+    "api": 35,
+    "gb": 2.4,
+    "play": true,
+    "sha256": "bdc9142e59b053b5834599083bd93a08ccf39d14919b2f8ebc97510f91686908",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Tecno/Hios-TECNO-CL8-VanillaIceCream-240507V211-AB-20240523-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "hyperos-14-025ef3",
+    "name": "HyperOS 14",
+    "family": "HyperOS",
+    "api": 34,
+    "gb": 2.7,
+    "play": true,
+    "sha256": "025ef39dfb47b9666715138efb9f47d2871c965878960d9322ba29bf5aa3a6b4",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/HyperOS/Hyperos-mondrian-14-V816.0.24.5.20.DEV-AB-20240530-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "magicos-14-4b3ece",
+    "name": "MagicOS 14",
+    "family": "MagicOS",
+    "api": 34,
+    "gb": 3.3,
+    "play": true,
+    "sha256": "5ef8fbbe3546c5d022b9ce282bbb7a433a87708dc4a47722f054938912fa306a",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Honor/Magicos-LGE-AN00-14-eng.root.20240218.195110-AB-20240310-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "magicos-13-a614ef",
+    "name": "MagicOS 13",
+    "family": "MagicOS",
+    "api": 33,
+    "gb": 2.8,
+    "play": false,
+    "sha256": "fc99711f46a43a8f31555a4e70a475a6d91aed008be03bb481d01e020539f355",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Honor/Magicui-kalama-13-eng.root.20230323.225711-AB-20231003-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "funtouch-os-14-31d9a3",
+    "name": "Funtouch OS 14",
+    "family": "Funtouch OS",
+    "api": 34,
+    "gb": 2.4,
+    "play": true,
+    "sha256": "98fb09b5bcfe4acd6cfdbb38458aa9b13fabcc39c4c71a11790c050657b3fada",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/FuntouchOS/Funtouch-14-eng.compil.20230803.123937-AB-20230816-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "realme-ui-14-0a6f64",
+    "name": "realme UI 14",
+    "family": "realme UI",
+    "api": 34,
+    "gb": 3.5,
+    "play": true,
+    "sha256": "bc73a8c3e81fea2a70439e89ee773e7fe2d9400a84b7120cc42e3812a49c8b56",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/RealmeUI/Realmeui-RE5CA3L1-14-1729279765601-AB-20250108-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "one-ui-13-2b3e2c",
+    "name": "One UI 13",
+    "family": "One UI",
+    "api": 33,
+    "gb": 2.0,
+    "play": true,
+    "sha256": "8879aa2f89b91b4bf1131bc10865793a509d36f567943b0048c05d0c6ab5707f",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/OneUI/Oneui-a32-13-A325FXXU6DWH3-AB-20231026-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "miui-14-090ce9",
+    "name": "MIUI 14",
+    "family": "MIUI",
+    "api": 34,
+    "gb": 2.3,
+    "play": true,
+    "sha256": "199546a978b8f741e617a5efe4cac4db86b4855313c9a1a5eb65319b644781d1",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/MIUI/Miui-fuxi-14-V14.0.6.0.UMCMIXM-AB-20231031-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "funtouch-os-13-43b6f7",
+    "name": "Funtouch OS 13",
+    "family": "Funtouch OS",
+    "api": 33,
+    "gb": 2.3,
+    "play": true,
+    "sha256": "17dca76ba4062c03b9a23f583483450c433515ce5cd8ebc068c6fa1506247827",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/FuntouchOS/Funtouch-13-eng.compil.20230307.152757-AB-20230816-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "one-ui-14-530df1",
+    "name": "One UI 14",
+    "family": "One UI",
+    "api": 34,
+    "gb": 2.2,
+    "play": true,
+    "sha256": "530df10ed67c4b0b455c043fe409cacccb90356d",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/OneUI/Oneui-a14m-14-A145PXXS8CYB3-AB-20250420-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "hios-14-65fe28",
+    "name": "HiOS 14",
+    "family": "HiOS",
+    "api": 34,
+    "gb": 2.7,
+    "play": true,
+    "sha256": "65fe28eec1da10957e259f8520d87206821d96dc",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Tecno/Hios-TECNO-LI9-14-240614V1679-AB-20250308-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "nothing-os-13-9f296e",
+    "name": "Nothing OS 13",
+    "family": "Nothing OS",
+    "api": 33,
+    "gb": 1.5,
+    "play": true,
+    "sha256": "ec4d785eae405fb67db30ddb7a5e94cae0fd07b0cd3689c78c300410b7bdb5fd",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Nothing/Nothing-Spacewar-13-2311101731-AB-20231201-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "nothing-os-14-2b29ea",
+    "name": "Nothing OS 14",
+    "family": "Nothing OS",
+    "api": 34,
+    "gb": 1.6,
+    "play": true,
+    "sha256": "ed32795c6b21cbfdc8b107e0bd2fc776808a7c8259f0e99e85423eb46e290654",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Nothing/Nothing-Spacewar-14-2407051617-AB-20240904-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "oxygenos-12-b9834c",
+    "name": "OxygenOS 12",
+    "family": "OxygenOS",
+    "api": 31,
+    "gb": 1.5,
+    "play": true,
+    "sha256": "9c8ae954060e5b7dbc2b33ecced345df5e3c52ef39b50e57f366b943629d0814",
+    "urls": [
+      "https://downloads.sourceforge.net/project/nippongsi/Generic/OxygenOS-12.1-AB-12-20220707-NipponGSI.img.gz"
+    ]
+  },
+  {
+    "id": "oxygenos-13-9f79e1",
+    "name": "OxygenOS 13",
+    "family": "OxygenOS",
+    "api": 33,
+    "gb": 2.4,
+    "play": true,
+    "sha256": "14aefeddb48ce9fb8c4a674d54b7026faf0f542e11c662afd3e7bc6081fea9e6",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Oxygen/OxygenOS-131-oplus10pro-13-1689684692710-AB-20230819-MysticGSI.zip"
+    ]
+  }
+]
