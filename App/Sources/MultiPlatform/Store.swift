@@ -152,6 +152,7 @@ final class InstanceStore: ObservableObject {
             guard systems.contains(where: { $0.id == sys.id }) else { say(L("mNoSystem", sys.name), bad: true); return false }
             // The system partition is not Google's, so Google's access rules do not fit it.
             args += ["-sysdir", sys.dir.path, "-selinux", "permissive"]
+            if ProcessInfo.processInfo.environment["MULTIPLATFORM_KERNEL"] != nil { args.append("-show-kernel") }      // for the self-test
         }
         switch inst.kind {
         case .root:
@@ -168,6 +169,18 @@ final class InstanceStore: ObservableObject {
         case .playStore: break
         }
         args += extra
+        // After the emulator itself crashed once, its next start waits in a hidden window that asks whether to send the crash
+        // report to Google ("Showing crashdialog to get consent") and the device never boots. Nothing is sent here anyway
+        // (-no-metrics), so the waiting reports go first: the same as answering "don't send". (-crash_report_mode is refused.)
+        let crashes = URL(fileURLWithPath: "/tmp/android-\(NSUserName())")
+        for db in (try? FileManager.default.contentsOfDirectory(at: crashes, includingPropertiesForKeys: nil)) ?? [] where db.lastPathComponent.hasPrefix("emu-crash-") {
+            for part in ["new", "pending", "completed"] {
+                let dir = db.appendingPathComponent(part)
+                for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "dmp" || f.pathExtension == "meta" {
+                    try? FileManager.default.removeItem(at: f)
+                }
+            }
+        }
 
         let log = logsURL.appendingPathComponent("MultiPlatform-\(inst.id).log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -190,7 +203,7 @@ final class InstanceStore: ObservableObject {
             try p.run()
             say(L("mStarting", inst.displayName))
             if let i = instances.firstIndex(where: { $0.id == inst.id }) { instances[i].running = true }
-            if inst.system != nil { Task { await joinWiFi(inst.id) } }
+            if inst.system != nil { let maker = makerSystems.contains { $0.name == inst.system?.family }; Task { await joinWiFi(inst.id, maker: maker) } }
             return true
         } catch { say(L("mStartFail", inst.displayName), bad: true); return false }
     }
@@ -200,6 +213,12 @@ final class InstanceStore: ObservableObject {
         guard let pid = inst.pid else { return }
         kill(pid, SIGTERM)
         say(L("mStopping", inst.displayName))
+        // One UI 14 can hang while the snapshot is saved: after a minute the emulator is stopped for good.
+        let id = inst.id
+        Task {
+            if !(await waitStopped(id, timeout: 60)), let left = await runningPID(id), left == pid { kill(pid, SIGKILL); _ = await waitStopped(id, timeout: 15) }
+            reload()
+        }
     }
 
     // MARK: Delete / clone / settings
@@ -464,12 +483,48 @@ final class InstanceStore: ObservableObject {
         return nil
     }
 
+    /// For the self-test only: what a system that did not start says about itself.
+    private func keepLogcat(_ id: String) async {
+        guard ProcessInfo.processInfo.environment["MULTIPLATFORM_KERNEL"] != nil else { return }
+        for s in await runTool(adbURL(), ["devices"]).output.split(whereSeparator: \.isNewline).filter({ $0.hasSuffix("\tdevice") }).map({ String($0.split(separator: "\t")[0]) }) {
+            guard await runTool(adbURL(), ["-s", s, "emu", "avd", "name"], timeout: 15).output.hasPrefix(id) else { continue }
+            let t = await runTool(adbURL(), ["-s", s, "shell", "logcat", "-d", "-b", "main,system,crash", "-t", "8000"], timeout: 60).output
+            try? t.write(to: supportURL.appendingPathComponent("failed.logcat"), atomically: true, encoding: .utf8)
+        }
+    }
+
     /// Google's Android knows the emulator's own network; other systems have to be told.
     /// They remember it afterwards.
-    private func joinWiFi(_ id: String) async {
+    /// Makers' systems without a Wi-Fi part (Nothing OS 15) have only the emulator's mobile
+    /// link (eth0 as "radio"); their data switch is off until it is turned on, so `svc data enable`
+    /// is run once the system has booted (harmless where Wi-Fi works).
+    private func joinWiFi(_ id: String, maker: Bool = false) async {
         guard let serial = await waitForBoot(id) else { return }
+        if maker {
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "svc", "data", "enable"], timeout: 15)
+            // Some makers' first-start wizards hang here and leave a black screen: count the
+            // phone as set up and show the home screen. Factory-test apps that keep crashing are switched off.
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "settings put global device_provisioned 1; settings put secure user_setup_complete 1; pm disable-user --user 0 com.google.android.setupwizard; pm disable-user --user 0 com.transsion.tranfacmode; for p in com.xiaomi.finddevice com.nothing.factorytool com.mediatek.engineermode com.vivo.setupwizard com.vivo.fingerprintui com.hihonor.hnstartupguide com.hihonor.hiview com.sec.android.app.SecSetupWizard com.bbk.iqoo.logsystem; do pm disable-user --user 0 $p; done; am start -a android.intent.action.MAIN -c android.intent.category.HOME"], timeout: 20)
+            // Play Protect asks "Send app for a security check?" for each app installed from the Mac (Nothing OS 16), which stops
+            // the install until someone answers; apps installed through adb are not checked.
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "settings put global verifier_verify_adb_installs 0; settings put global package_verifier_user_consent -1"], timeout: 15)
+            // Nothing OS 13 names its default hotspot after the device name; a long name gives more than 32 bytes, and the
+            // Wi-Fi service stops system_server each time someone asks for the hotspot settings. The name gets shorter.
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "n=$(settings get global device_name); [ ${#n} -gt 24 ] && settings put global device_name \"${n:0:24}\""], timeout: 15)
+            // Systems whose parts do not all match the emulator's (One UI 14, HyperOS 16) say "There's an internal problem with
+            // your device" on every start; its OK button gets pressed.
+            let ui = await runTool(adbURL(), ["-s", serial, "shell", "uiautomator dump /sdcard/mp-ui.xml >/dev/null; cat /sdcard/mp-ui.xml"], timeout: 20).output
+            if ui.contains("internal problem"), let rx = try? NSRegularExpression(pattern: "text=\"(OK|ОК)\"[^>]*?bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\""),
+               let m = rx.firstMatch(in: ui, range: NSRange(ui.startIndex..., in: ui)) {
+                let n = (2...5).map { Int((ui as NSString).substring(with: m.range(at: $0))) ?? 0 }
+                _ = await runTool(adbURL(), ["-s", serial, "shell", "input", "tap", "\((n[0] + n[2]) / 2)", "\((n[1] + n[3]) / 2)"], timeout: 15)
+            }
+        }
         for _ in 0..<10 {
-            if await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "status"], timeout: 15).output.contains("connected to") { return }
+            let status = await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "status"], timeout: 15).output
+            if status.contains("connected to") { return }
+            // Some makers' systems start with Wi-Fi switched off.
+            if status.contains("Wifi is disabled") { _ = await runTool(adbURL(), ["-s", serial, "shell", "svc", "wifi", "enable"], timeout: 15) }
             _ = await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "connect-network", "AndroidWifi", "open"], timeout: 15)
             // Android 13 keeps that command for root; a suggestion is open to everyone.
             _ = await runTool(adbURL(), ["-s", serial, "shell", "cmd", "wifi", "add-suggestion", "AndroidWifi", "open"], timeout: 15)
@@ -738,7 +793,7 @@ final class InstanceStore: ObservableObject {
             switch source {
             case .ready(let s): sys = s
             case .build(let b):
-                sys = InstalledSystem(id: b.id, name: b.name, api: b.api, short: "L", family: "LineageOS", starts: true)
+                sys = InstalledSystem(id: b.id, name: b.name, api: b.api, short: makerSystems.first { $0.name == b.family }?.short ?? "L", family: b.family ?? "LineageOS", starts: true)
                 if !systems.contains(where: { $0.id == b.id }) {
                     let file = try await fetch(b)
                     log("Putting \(b.name) into the emulator image…")
@@ -760,46 +815,80 @@ final class InstanceStore: ObservableObject {
             guard let inst = instances.first(where: { $0.id == id }) else { throw SetupError("The device was not created.") }
             if count > 1 { log("Making \(count - 1) more…"); await clone(inst, count: count - 1) }
             if sys.starts != true {
-                // Nobody has tried this file in the emulator, so find out now.
-                log("First start, to see whether this system works here (up to 5 minutes)…")
-                let up = launch(inst) ? await waitForBoot(id, timeout: 300) : nil
+                // Nobody has tried this file in the emulator, so find out now. 8 minutes: MIUI 14's first start takes almost 5.
+                log("First start, to see whether this system works here (up to 8 minutes)…")
+                let up = launch(inst) ? await waitForBoot(id, timeout: 480) : nil
                 sys.starts = up != nil
                 try? sys.save(in: sys.dir)
-                if up == nil { await stopAndWait(id); throw SetupError(L("sysNoStart", sys.name)) }
+                if up == nil { await keepLogcat(id); await stopAndWait(id); throw SetupError(L("sysNoStart", sys.name)) }
             }
             log(L("done"))
         } catch { log(error.localizedDescription); jobFailed = true }
     }
 
-    /// Downloads with resume: these servers often break a connection off half-way.
+    /// Downloads in four parts at once, because these servers give each connection little
+    /// speed, and with resume, because they often break one off half-way.
     private func fetch(_ b: SystemBuild) async throws -> URL {
         let fm = FileManager.default, dir = systemsURL.appendingPathComponent(".downloads")
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         guard let first = b.urls.first else { throw SetupError("No address for \(b.name).") }
+        // The packed file, the unpacked system and the finished image are on the disk together.
+        let free = (try? systemsURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? .max
+        let need = Int64((b.gb * 5.5 + 3) * 1e9)
+        guard free >= need else { throw SetupError(L("sysNoRoom", b.name, bytes(need), bytes(free))) }
         let file = dir.appendingPathComponent("\(b.id).\(first.pathExtension)")
-        func size() -> Double { ((try? fm.attributesOfItem(atPath: file.path))?[.size] as? Double) ?? 0 }
-        let watch = Task { while !Task.isCancelled { percent = min(99, size() / (b.gb * 1e9) * 100); try? await Task.sleep(for: .seconds(1)) } }
-        defer { watch.cancel(); percent = nil }
         for url in b.urls {
             log("Downloading \(url.lastPathComponent) from \(url.host() ?? "")…")
-            var stuck = 0
-            while stuck < 4 {
-                let before = size()
-                let r = await runTool(URL(fileURLWithPath: "/usr/bin/curl"),
-                                      ["-fL", "-sS", "-C", "-", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "60", "-o", file.path, url.absoluteString])
-                // 22 on a file that has begun: the server has nothing after what is here.
-                if r.status == 0 || (r.status == 22 && before > 0) { break }
-                stuck = size() > before ? 0 : stuck + 1
-                log("The connection broke off, going on from \(bytes(Int64(size()))).")
-                try? await Task.sleep(for: .seconds(2))
+            guard let total = await remoteSize(url) else { log("The server did not answer."); continue }
+            // The total is part of the name: pieces of another file are never put together.
+            let n = 4, step = (total + Int64(n) - 1) / Int64(n)
+            let parts = (0..<n).map { dir.appendingPathComponent("\(b.id).\(total).part\($0)") }
+            func have(_ u: URL) -> Int64 { ((try? fm.attributesOfItem(atPath: u.path))?[.size] as? NSNumber)?.int64Value ?? 0 }
+            let watch = Task { while !Task.isCancelled { percent = min(99, Double(parts.reduce(0) { $0 + have($1) }) / Double(total) * 100); try? await Task.sleep(for: .seconds(1)) } }
+            let done = await withTaskGroup(of: Bool.self) { g in
+                for i in 0..<n {
+                    let from = Int64(i) * step, to = min(total, from + step)
+                    g.addTask { await fetchPart(url, parts[i], from: from, to: to) }
+                }
+                return await g.reduce(true) { $0 && $1 }
             }
-            guard stuck < 4 else { continue }
+            watch.cancel(); percent = nil
+            guard done else { log("The connection keeps breaking off. What has arrived is kept for the next try."); continue }
             log("Checking the file…")
-            let sum = await runTool(URL(fileURLWithPath: "/usr/bin/shasum"), ["-a", "256", file.path]).output.prefix(64)
-            if sum == b.sha256 { return file }
+            let joined = await runTool(URL(fileURLWithPath: "/bin/sh"), ["-c", "out=$1; shift; for p; do /bin/cat \"$p\" && /bin/rm \"$p\" || exit 1; done > \"$out\"", "sh", file.path] + parts.map(\.path))
+            let sum = await runTool(URL(fileURLWithPath: "/usr/bin/shasum"), ["-a", b.sha256.count == 40 ? "1" : "256", file.path]).output.prefix(b.sha256.count)
+            if joined.status == 0, sum == b.sha256 { return file }
             log("The file is not the expected one.")
             try? fm.removeItem(at: file)
         }
         throw SetupError("\(b.name) did not download.")
     }
+}
+
+/// The size of a file on a server that can also send pieces of it.
+private func remoteSize(_ url: URL) async -> Int64? {
+    for _ in 0..<4 {
+        let r = await runTool(URL(fileURLWithPath: "/usr/bin/curl"), ["-sL", "-r", "0-0", "--connect-timeout", "20", "--max-time", "60", "--max-filesize", "1000", "-D", "-", "-o", "/dev/null", url.absoluteString])
+        let line = r.output.split(whereSeparator: \.isNewline).last { $0.lowercased().hasPrefix("content-range:") }
+        if let n = line?.split(separator: "/").last.flatMap({ Int64($0.trimmingCharacters(in: .whitespaces)) }), n > 0 { return n }
+        try? await Task.sleep(for: .seconds(3))
+    }
+    return nil
+}
+
+/// Bytes from..<to of the file, going on after whatever is already in `part`.
+private func fetchPart(_ url: URL, _ part: URL, from: Int64, to: Int64) async -> Bool {
+    func have() -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: part.path))?[.size] as? NSNumber)?.int64Value ?? 0 }
+    var stuck = 0
+    while stuck < 6 {
+        let before = have()
+        if before == to - from { return true }
+        if before > to - from { try? FileManager.default.removeItem(at: part); stuck += 1; continue }
+        _ = await runTool(URL(fileURLWithPath: "/bin/sh"),
+                          ["-c", "/usr/bin/curl -fsSL -r \"$1\" --connect-timeout 20 --speed-limit 60000 --speed-time 30 --max-filesize \"$2\" \"$3\" >> \"$4\"", "sh",
+                           "\(from + before)-\(to - 1)", "\(to - from)", url.absoluteString, part.path])
+        stuck = have() > before ? 0 : stuck + 1
+        if have() != to - from { try? await Task.sleep(for: .seconds(3)) }
+    }
+    return false
 }

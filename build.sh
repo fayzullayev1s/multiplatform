@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds MultiPlatform.app into dist/.
-#   ./build.sh            build only           -> dist/MultiPlatform.app
+#   ./build.sh            build only           -> dist/app.noindex/MultiPlatform.app
 #   ./build.sh --install  build and install    -> /Applications/MultiPlatform.app
 #   ./build.sh --dmg      build and package    -> dist/MultiPlatform-<version>.dmg
 # MultiPlatform contains no Android code: it drives Google's emulator in ~/Library/Android/sdk.
@@ -8,15 +8,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="$(tr -d '[:space:]' < "$HERE/VERSION")"
 DIST="$HERE/dist"
-APP="$DIST/MultiPlatform.app"
+APP="$DIST/app.noindex/MultiPlatform.app"
 
 ( cd "$HERE/App" && swift build -c release -j 2 )
 BIN="$HERE/App/.build/release/MultiPlatform"
 
 rm -rf "$APP"
-# dist/ holds a build copy; keep it out of Spotlight/Launchpad so only
-# /Applications/MultiPlatform.app shows up as the app.
-mkdir -p "$DIST" && touch "$DIST/.metadata_never_index"
+# Spotlight skips folders named *.noindex, so only /Applications/MultiPlatform.app
+# shows up as the app. (A .metadata_never_index file works only for a whole disk.)
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MultiPlatform"
 # Versions 1.0.0 ("Multiemu") and 1.1.0 ("MultiP-latform") update themselves only to an
@@ -30,6 +29,33 @@ codesign --force -s - "$APP/Contents/Resources/dockicon.dylib" 2>/dev/null
 # devices. It runs from a working copy in Application Support, never from the bundle.
 mkdir -p "$APP/Contents/Resources/rootAVD"
 cp -R "$HERE/rootAVD-src/." "$APP/Contents/Resources/rootAVD/"
+# debugfs (e2fsprogs, GPL-2.0; its libraries LGPL/BSD, libintl from gettext LGPL): fits makers'
+# systems to the emulator. Taken from Homebrew with every library it loads, each pointed at the copy
+# next to it, so people without Homebrew need nothing. A separate program the app runs, not linked in.
+E2FS="$(brew --prefix e2fsprogs 2>/dev/null || echo /opt/homebrew/opt/e2fsprogs)"
+[ -x "$E2FS/sbin/debugfs" ] || { echo "debugfs missing: brew install e2fsprogs" >&2; exit 1; }
+DFS="$APP/Contents/Resources/e2fsprogs"
+mkdir -p "$DFS"
+cp "$E2FS/sbin/debugfs" "$DFS/debugfs"; chmod u+w "$DFS/debugfs"
+todo=("$DFS/debugfs")
+while [ ${#todo[@]} -gt 0 ]; do
+  f="${todo[0]}"; todo=("${todo[@]:1}")
+  for dep in $(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -E '^/(opt/homebrew|usr/local)/'); do
+    name="$(basename "$dep")"
+    if [ ! -e "$DFS/$name" ]; then
+      cp "$(readlink -f "$dep")" "$DFS/$name"; chmod u+w "$DFS/$name"
+      install_name_tool -id "@loader_path/$name" "$DFS/$name" 2>/dev/null
+      todo+=("$DFS/$name")
+    fi
+    install_name_tool -change "$dep" "@loader_path/$name" "$f" 2>/dev/null
+  done
+done
+for f in "$DFS"/*; do codesign --force -s - "$f" 2>/dev/null; done
+cat > "$DFS/SOURCE.txt" <<TXT
+debugfs and its libraries come from e2fsprogs $(basename "$(readlink -f "$E2FS")") (GPL-2.0, libraries LGPL-2.0/BSD)
+and gettext's libintl (LGPL-2.1), unchanged, as built by Homebrew.
+Sources: https://e2fsprogs.sourceforge.net  https://www.gnu.org/software/gettext/
+TXT
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -48,9 +74,11 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict></plist>
 PL
-cp "$HERE/systems.json" "$APP/Contents/Resources/systems.json"
+cp "$HERE/systems.json" "$HERE/makers.json" "$APP/Contents/Resources/"
 cp "$HERE/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --deep -s - "$APP" >/dev/null
+# ...and the copy does not count as an app to open files or searches with.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP" 2>/dev/null || true
 echo "Built: $APP ($VERSION)"
 
 if [ "${1:-}" = "--install" ]; then

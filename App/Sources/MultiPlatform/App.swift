@@ -59,6 +59,15 @@ struct MultiPlatformApp: App {
                 fflush(stdout); exit(code)
             }
         }
+        // --selftest-maker <maker's system> <api> <file>: the same for a file the person chose.
+        if let i = CommandLine.arguments.firstIndex(of: "--selftest-maker"), i + 3 < CommandLine.arguments.count {
+            let a = CommandLine.arguments
+            Task { @MainActor in
+                guard let m = makerSystems.first(where: { $0.name == a[i + 1] }), let api = Int(a[i + 2]) else { print("have \(makerSystems.map(\.name))"); exit(2) }
+                let code = await runSystemSelfTest(id: "\(m.name) \(api)", file: .file(URL(fileURLWithPath: a[i + 3]), m, api: api))
+                fflush(stdout); exit(code)
+            }
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--selftest-tools"), i + 3 < CommandLine.arguments.count {
             let a = CommandLine.arguments
             Task { @MainActor in

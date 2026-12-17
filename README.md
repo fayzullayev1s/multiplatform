@@ -32,7 +32,7 @@ but on a Mac and with real Google system images.
   - **Play Store + Root**: the same, rooted with Magisk (`su` works), set up automatically. Tested on Android 12; the New dialog says, for each version, whether root is tested there.
   - **Root**: Google's userdebug build with `adb root` and a writable `/system`.
 - **LineageOS**: Android 12 to 17 (19.1 to 24.0), downloaded and set up with one press. Versions 12 to 15 include Google Play; 16 and 17 do not.
-- **Makers' systems from a file** (experimental): One UI, HyperOS, MIUI, OriginOS, MagicOS, ColorOS and others. You choose a system image (GSI) you have; the app puts it into the emulator and checks that it starts. These files are their makers' property: MultiPlatform does not host or check them, and not every one starts.
+- **Makers' systems** (experimental): One UI, HyperOS, MIUI, OriginOS, MagicOS, ColorOS, XOS and others. The versions in the list are unofficial ports by other people, each started in the emulator first, and are downloaded from SourceForge with one press. You can also choose a system image (GSI) of your own. These files are their makers' property: MultiPlatform does not host them, and not every one starts.
 - **Per-device settings**: screen size, memory and CPU cores from drop-down lists.
 - **Fast on Apple Silicon**: Google's emulator runs ARM64 images natively through Apple's Hypervisor.
 - **English, Russian and Uzbek**, dark and light.
@@ -72,7 +72,7 @@ Your virtual phones live in `~/.android/avd` on your Mac.
 
 ```bash
 git clone https://github.com/fayzullayev1s/multiplatform.git && cd multiplatform
-./build.sh             # dist/MultiPlatform.app
+./build.sh             # dist/app.noindex/MultiPlatform.app
 ./build.sh --install   # also installs to /Applications
 ./build.sh --dmg       # dist/MultiPlatform-<version>.dmg
 ```
@@ -84,7 +84,7 @@ Needs Xcode Command Line Tools (`xcode-select --install`). The app is SwiftUI (`
 | `Views.swift` | The pages of the window |
 | `Theme.swift`, `Motion.swift`, `Strings.swift` | Look, movement and the three languages |
 | `Store.swift` | Create, start, stop, clone, delete, root |
-| `Systems.swift`, [`systems.json`](systems.json) | Other systems: puts them into the emulator image; the list of LineageOS builds |
+| `Systems.swift`, [`systems.json`](systems.json), [`makers.json`](makers.json) | Other systems: puts them into the emulator image; the lists of LineageOS builds and makers' systems |
 | `DockIcon.swift`, `App/DockIcon` | Each running device's own Dock icon |
 | `OldName.swift` | Brings over what versions 1.0.0 and 1.1.0 stored under their old names |
 | `Setup.swift` | First-run download of the Android SDK |

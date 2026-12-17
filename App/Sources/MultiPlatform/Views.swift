@@ -620,8 +620,9 @@ struct NewPage: View {
     private let four = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
 
     private var maker: MakerSystem? { makerSystems.first { $0.name == family } }
-    private var mine: [InstalledSystem] { store.systems.filter { $0.family == family } }
-    private var lineage: SystemBuild? { build ?? store.builds.last }
+    private var offers: [SystemBuild] { store.builds.filter { ($0.family ?? "LineageOS") == family } }
+    private var mine: [InstalledSystem] { store.systems.filter { s in s.family == family && !offers.contains { $0.id == s.id } } }
+    private var offer: SystemBuild? { build ?? offers.last }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -662,7 +663,7 @@ struct NewPage: View {
         guard n != family else { return }
         let all = ["Android", "LineageOS"] + makerSystems.map(\.name)
         Motion.way = .side(all.firstIndex(of: n)! > all.firstIndex(of: family) ?? 0 ? 1 : -1)
-        family = n; file = nil; ready = store.systems.first { $0.family == n }
+        family = n; file = nil; build = nil; ready = offers.isEmpty ? mine.first : nil
     }
     private func systemTile(_ n: String, _ sub: String) -> some View {
         PickTile(on: family == n, go: { choose(system: n) }) {
@@ -696,27 +697,36 @@ struct NewPage: View {
 
     @ViewBuilder private var lineageOS: some View {
         FieldLabel(L("stepVersion"))
-        if store.builds.isEmpty { Text(L("losNone")).foregroundStyle(C.warn) }
-        LazyVGrid(columns: four, spacing: 8) {
-            ForEach(store.builds) { b in
-                versionTile(versionName(b.api), store.systems.contains { $0.id == b.id } ? L("installed") : L("gbDl", String(format: "%.1f", b.gb)), on: lineage == b) { build = b }.stop(b.id)
-            }
-        }.glider(lineage?.id ?? "", over: true) { outline }
+        if offers.isEmpty { Text(L("losNone")).foregroundStyle(C.warn) }
+        LazyVGrid(columns: four, spacing: 8) { offerTiles }.glider(offer?.id ?? "", over: true) { outline }
         Text(L("losNote")).foregroundStyle(C.muted).font(.system(size: 12))
     }
 
+    /// Systems of the list, ready to be downloaded with one press.
+    private var offerTiles: some View {
+        ForEach(offers) { b in
+            versionTile(versionName(b.api), store.systems.contains { $0.id == b.id } ? L("installed") : L("gbDl", String(format: "%.1f", b.gb)),
+                        on: file == nil && ready == nil && offer == b) { build = b; ready = nil; file = nil }.stop(b.id)
+        }
+    }
+
     @ViewBuilder private func port(_ m: MakerSystem) -> some View {
-        if !mine.isEmpty {
+        if !offers.isEmpty || !mine.isEmpty {
+            FieldLabel(L("stepVersion"))
             LazyVGrid(columns: four, spacing: 8) {
+                offerTiles
                 ForEach(mine) { s in
                     versionTile(versionName(s.api), L(s.starts == nil ? "notTried" : s.starts! ? "installed" : "startsNo"), on: file == nil && ready == s) { ready = s; file = nil }.stop(s.id)
                 }
-            }.glider(file == nil ? ready?.id ?? "" : "", over: true) { outline }
+            }.glider(file == nil ? ready?.id ?? offer?.id ?? "" : "", over: true) { outline }
+            if !offers.isEmpty { Text(L("mkGet")).foregroundStyle(C.muted).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6) }
         }
         Card {
-            step("mk1", L("mk1sub", m.name, m.versions)) { Button(L("openPage")) { NSWorkspace.shared.open(m.page) }.buttonStyle(Btn(width: 130)) }
-            RowLine()
-            step("mk2", file?.lastPathComponent ?? L("mk2sub")) { Button(L("chooseApk"), action: choose).buttonStyle(Btn(width: 130)) }
+            if offers.isEmpty {
+                step("mk1", L("mk1sub", m.name, m.versions)) { Button(L("openPage")) { NSWorkspace.shared.open(m.page) }.buttonStyle(Btn(width: 130)) }
+                RowLine()
+            }
+            step(offers.isEmpty ? "mk2" : "mkOwn", file?.lastPathComponent ?? (offers.isEmpty ? L("mk2sub") : L("mkOwnSub", m.name))) { Button(L("chooseApk"), action: choose).buttonStyle(Btn(width: 130)) }
             if file != nil {
                 RowLine()
                 step("fileVersion", "") { Pick(items: systemAPIs.map { ($0, "Android \(versionName($0))") }, value: $fileAPI, bg: C.panel3).frame(width: 130) }
@@ -753,9 +763,10 @@ struct NewPage: View {
         if family == "Android" { return (version.title, kind.rawValue, version.api, nil) }
         if let m = maker {
             if let f = file { return ("\(m.name) \(versionName(fileAPI))", m.makers, fileAPI, .file(f, m, api: fileAPI)) }
-            return ready.map { ($0.name, m.makers, $0.api, .ready($0)) }
+            if let r = ready { return (r.name, m.makers, r.api, .ready(r)) }
+            return offer.map { ($0.name, L($0.play ? "withPlay" : "noPlay"), $0.api, .build($0)) }
         }
-        return lineage.map { ($0.name, L($0.play ? "withPlay" : "noPlay"), $0.api, .build($0)) }
+        return offer.map { ($0.name, L($0.play ? "withPlay" : "noPlay"), $0.api, .build($0)) }
     }
 
     private var form: some View {
