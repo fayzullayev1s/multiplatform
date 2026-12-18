@@ -183,10 +183,13 @@ struct PhoneGlyph: View {
     let version: String
     let w: Int, h: Int
     var height: CGFloat = 92
+    /// The room it has across: a wide screen (1920 × 1080) gets smaller to fit in it, not cut at the sides.
+    var width: CGFloat? = nil
     var running = false
     var body: some View {
         let ratio = CGFloat(w) / CGFloat(max(h, 1))
-        let ph = ratio > 1 ? height / ratio * 1.1 : height
+        let room = width ?? (ratio > 1 ? height * 1.1 : height)
+        let ph = min(height, room / ratio)
         let pw = ph * ratio
         let r = min(pw, ph) * 0.2
         ZStack {

@@ -420,7 +420,7 @@ struct Line: View {
             Check(on: $on)
             Button(action: open) {
                 HStack(spacing: 14) {
-                    PhoneGlyph(version: versionName(i.api), w: i.width, h: i.height, height: 40, running: i.running).frame(width: 32)
+                    PhoneGlyph(version: versionName(i.api), w: i.width, h: i.height, height: 40, width: 32, running: i.running).frame(width: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(i.displayName).fontWeight(.semibold).lineLimit(1)
                         HStack(spacing: 6) { Dot(on: i.running); Text(summary(i)).lineLimit(1) }.font(.system(size: 12)).foregroundStyle(C.muted)
@@ -612,7 +612,7 @@ struct NewPage: View {
     @State private var ready: InstalledSystem?
     @State private var file: URL?
     @State private var fileAPI = 35
-    @State private var screen = resolutions[0]
+    @State private var screen = resolutions[min(Int(launchArg("--new-screen") ?? "") ?? 0, resolutions.count - 1)]     // --new-screen <n>: for looking at it
     @State private var name = ""
     @State private var ram = 4096
     @State private var cores = 4
@@ -620,8 +620,13 @@ struct NewPage: View {
     private let four = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
 
     private var maker: MakerSystem? { makerSystems.first { $0.name == family } }
-    private var offers: [SystemBuild] { store.builds.filter { ($0.family ?? "LineageOS") == family } }
-    private var mine: [InstalledSystem] { store.systems.filter { s in s.family == family && !offers.contains { $0.id == s.id } } }
+    private var offers: [SystemBuild] { store.builds.filter { ($0.family ?? "LineageOS") == family }.sorted { $0.api < $1.api } }     // old to new, left to right
+    /// Systems of this family made from a file of one's own: one per Android version, and none where the list has that version
+    /// (the list's file is the tested one). A device made from such a system keeps it.
+    private var mine: [InstalledSystem] {
+        let own = store.systems.filter { s in s.family == family && !offers.contains { $0.id == s.id || $0.api == s.api } }
+        return Dictionary(grouping: own, by: \.api).values.compactMap(\.last).sorted { $0.api < $1.api }
+    }
     private var offer: SystemBuild? { build ?? offers.last }
 
     var body: some View {
@@ -773,7 +778,7 @@ struct NewPage: View {
         VStack(alignment: .leading, spacing: 6) {
             ScrollView { VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 14) {
-                PhoneGlyph(version: plan.map { versionName($0.api) } ?? "?", w: screen.width, h: screen.height, height: 64, running: true).frame(width: 50)
+                PhoneGlyph(version: plan.map { versionName($0.api) } ?? "?", w: screen.width, h: screen.height, height: 64, width: 50, running: true).frame(width: 50)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(plan?.title ?? family).contentTransition(.opacity).font(.system(size: 16, weight: .bold)).lineLimit(1)
                     Text(plan?.sub ?? L("pickFirst")).foregroundStyle(C.muted).lineLimit(1)
@@ -920,7 +925,7 @@ struct TrashPage: View {
                         ForEach(Array(store.trash.enumerated()), id: \.element.id) { n, t in
                             VStack(spacing: 0) { if n > 0 { RowLine() }
                             HStack(spacing: 14) {
-                                PhoneGlyph(version: versionName(t.api), w: t.width, h: t.height, height: 40).frame(width: 32)
+                                PhoneGlyph(version: versionName(t.api), w: t.width, h: t.height, height: 40, width: 32).frame(width: 32)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(t.name).fontWeight(.semibold).lineLimit(1)
                                     Text("Android \(versionName(t.api)) · \(L("deletedOn", day(t.date)))").font(.system(size: 12)).foregroundStyle(C.muted)

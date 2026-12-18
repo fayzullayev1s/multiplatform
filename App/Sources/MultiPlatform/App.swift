@@ -100,6 +100,7 @@ struct MultiPlatformApp: App {
                 .task { await updater.check() }
                 .task { if let c = launchArg("--clicks") { await playClicks(c) } }
                 .onAppear { prefs.applyLook() }
+                .scrollIndicators(.never)       // no scroll bar anywhere: the trackpad or the mouse wheel scrolls
                 .frame(minWidth: 900, minHeight: 600)
         }
         .windowStyle(.hiddenTitleBar)
