@@ -458,7 +458,6 @@ final class AIControl: ObservableObject {
             let t = a.text("type") ?? kinds[0].0
             guard let kind = kinds.first(where: { $0.0 == t.lowercased() })?.1 else { throw Wrong("There is no type \"\(t)\". There are: \(kinds.map(\.0).joined(separator: ", ")).") }
             guard let v = androidVersions.first(where: { $0.name == want ?? "12" }) else { throw Wrong("Google's Android \(want ?? "") is not offered. There are: \(androidVersions.map(\.name).joined(separator: ", ")).") }
-            if kind == .playStoreRoot, rootVerified[v.api] == false { throw Wrong("Root with the Play Store does not work on Android \(v.name). Use type root, or android 12.") }
             title = "\(v.title) · \(kind.rawValue)"
             go = { await store.create(version: v, kind: kind, name: name, ram: ram, cores: cores, resolution: screen, count: n) }
         } else {

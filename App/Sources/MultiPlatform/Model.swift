@@ -29,12 +29,13 @@ struct AndroidVersion: Identifiable, Hashable {
 
 let androidVersions: [AndroidVersion] = [
     .init(api: 28, name: "9"), .init(api: 29, name: "10"), .init(api: 30, name: "11"),
-    .init(api: 31, name: "12"), .init(api: 32, name: "12L"), .init(api: 33, name: "13"),
+    .init(api: 31, name: "12"), .init(api: 33, name: "13"),
     .init(api: 34, name: "14"), .init(api: 35, name: "15"),
 ]
 
+/// 12L is no longer offered (since 1.2.1); a device made earlier keeps its name.
 func versionName(_ api: Int) -> String {
-    androidVersions.first { $0.api == api }?.name ?? [36: "16", 37: "17"][api] ?? "API \(api)"
+    androidVersions.first { $0.api == api }?.name ?? [32: "12L", 36: "16", 37: "17"][api] ?? "API \(api)"
 }
 
 enum Kind: String, CaseIterable, Identifiable {
@@ -59,12 +60,18 @@ enum Kind: String, CaseIterable, Identifiable {
 /// rooted and plain Play Store devices of one Android version can coexist.
 func rootFlagURL(_ avdDir: URL) -> URL { avdDir.appendingPathComponent("android-manager-root") }
 func magiskRamdiskURL(api: Int) -> URL { imageDir(api: api, tag: Kind.playStore.tag).appendingPathComponent("ramdisk-magisk.img") }
+/// Android 9 only: its kernel skips the start disk (where Magisk is) when told "skip_initramfs", which the emulator always says. In this
+/// copy the word is another one, as Magisk does with the kernels of real phones; Magisk itself then starts the system from its partition.
+func magiskKernelURL(api: Int) -> URL { imageDir(api: api, tag: Kind.playStore.tag).appendingPathComponent("kernel-magisk") }
+func makeMagiskKernel(api: Int) -> Bool {
+    guard api == 28 else { return true }
+    let dir = imageDir(api: api, tag: Kind.playStore.tag)
+    guard let file = ["kernel-ranchu", "kernel-ranchu-64"].map({ dir.appendingPathComponent($0) }).first(where: { FileManager.default.fileExists(atPath: $0.path) }),
+          var d = try? Data(contentsOf: file), let at = d.range(of: Data("skip_initramfs".utf8)) else { return false }
+    d.replaceSubrange(at, with: Data("want_initramfs".utf8))
+    return (try? d.write(to: magiskKernelURL(api: api))) != nil
+}
 func magiskReady(api: Int) -> Bool { FileManager.default.fileExists(atPath: magiskRamdiskURL(api: api).path) }
-
-/// What was actually tested for "Play Store + Root" (Magisk via rootAVD), per API.
-/// 31 (Android 12): su works. 28 (Android 9): the patched boot image builds but
-/// Magisk never starts, so `su` does not exist. Others are untested.
-let rootVerified: [Int: Bool] = [31: true, 28: false]
 
 let ramOptions = [1024, 2048, 3072, 4096, 6144, 8192]
 let coreOptions = [1, 2, 3, 4, 6, 8]

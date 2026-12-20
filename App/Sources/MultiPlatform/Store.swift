@@ -166,6 +166,7 @@ final class InstanceStore: ObservableObject {
                 say(L("mNoRootImg", inst.displayName), bad: true); return false
             }
             args += ["-ramdisk", magiskRamdiskURL(api: inst.api).path]
+            if FileManager.default.fileExists(atPath: magiskKernelURL(api: inst.api).path) { args += ["-kernel", magiskKernelURL(api: inst.api).path] }
         case .playStore: break
         }
         args += extra
@@ -570,6 +571,9 @@ final class InstanceStore: ObservableObject {
     private func stopAndWait(_ id: String) async {
         if let pid = await runningPID(id) { kill(pid, SIGTERM) }
         if !(await waitStopped(id)), let pid = await runningPID(id) { kill(pid, SIGKILL); _ = await waitStopped(id, timeout: 15) }
+        // reload() keeps the old "running" until `ps` has answered, and launch() refuses a running device: the next start, right
+        // after this one, was refused ("The rooted device did not boot").
+        if await runningPID(id) == nil, let i = instances.firstIndex(where: { $0.id == id }) { instances[i].running = false; instances[i].pid = nil }
         reload()
     }
 
@@ -600,7 +604,7 @@ final class InstanceStore: ObservableObject {
         var createdRamdisk = false
         if !magiskReady(api: api) {
             log("First root for Android \(versionName(api)): patching its boot image with Magisk (about 2–3 minutes).")
-            log("Only Android 12 has been verified; the result is checked at the end.")
+            log("The result is checked at the end.")
             let orig = imgDir.appendingPathComponent("ramdisk.img.orig-backup")
             if !fm.fileExists(atPath: orig.path) { try? fm.copyItem(at: plain, to: orig) }
 
@@ -629,6 +633,7 @@ final class InstanceStore: ObservableObject {
                 try fm.moveItem(at: plain, to: magiskRamdiskURL(api: api))
                 try fm.copyItem(at: backup, to: plain)
             } catch { log("Could not arrange the boot images: \(error)"); return false }
+            guard makeMagiskKernel(api: api) else { log("Could not prepare the kernel."); try? fm.removeItem(at: magiskRamdiskURL(api: api)); return false }
             createdRamdisk = true
             log("Root boot image saved (\(patchedSize) bytes).")
         } else {
@@ -646,39 +651,83 @@ final class InstanceStore: ObservableObject {
         guard launch(rooted, extra: ["-no-snapshot"]), var serial = await waitForBoot(id) else {
             log("The rooted device did not boot."); await stopAndWait(id); return false
         }
-        let have = await runTool(adbURL(), ["-s", serial, "shell", "pm", "list", "packages", "com.topjohnwu.magisk"]).output
-        if !have.contains("com.topjohnwu.magisk") {
-            log("Installing the Magisk app…")
-            _ = await runTool(adbURL(), ["-s", serial, "install", "-r", work.appendingPathComponent("Apps/Magisk.apk").path], timeout: 120)
+        // Magisk itself puts in a stub of its app soon after the boot, at a moment of its own, also over the full app; the stub only asks
+        // to download the rest ("Upgrade to full Magisk"). So the full app is put in again at each try below.
+        let apk = work.appendingPathComponent("Apps/Magisk.apk").path
+        func installMagisk() async {
+            let put = await runTool(adbURL(), ["-s", serial, "install", "-r", apk], timeout: 120)
+            if put.output.contains("Success") { return }
+            log("The Magisk app was not installed: \(put.output.trimmingCharacters(in: .whitespacesAndNewlines).suffix(150))")
+            _ = await runTool(adbURL(), ["-s", serial, "uninstall", "com.topjohnwu.magisk"], timeout: 60)
+            _ = await runTool(adbURL(), ["-s", serial, "install", "-r", apk], timeout: 120)
         }
+        /// Presses OK of "additional setup". Nil: it is the stub that is open.
+        func acceptSetup(attempts: Int) async -> Bool? {
+            for _ in 0..<attempts {
+                let nodes = await uiNodes(serial)
+                if nodes.contains(where: { $0.text.hasPrefix("Upgrade to full Magisk") }) { return nil }
+                if nodes.contains(where: { $0.text == "Superuser" }) { return false }       // set up already
+                // Android 9: "needs to reflash Magisk" on every start (there is no boot partition to flash); root works without it.
+                if nodes.contains(where: { $0.text.contains("reflash") }) { _ = await tap(serial, text: "Cancel", attempts: 2); return false }
+                if nodes.contains(where: { $0.text == "OK" }), await tap(serial, text: "OK", attempts: 2) { return true }
+                try? await Task.sleep(for: .seconds(2))
+            }
+            return false
+        }
+        log("Installing the Magisk app…")
 
         func openMagisk() async {
             _ = await runTool(adbURL(), ["-s", serial, "shell", "am", "start", "-n", "com.topjohnwu.magisk/.ui.MainActivity"])
         }
+        /// What `su` says. Magisk may ask on the screen first; its "Grant" is pressed meanwhile.
         func suAnswer() async -> String {
-            await runTool(adbURL(), ["-s", serial, "shell", "su", "-c", "id"], timeout: 15).output
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = serial
+            async let said = runTool(adbURL(), ["-s", s, "shell", "su", "-c", "id"], timeout: 15).output
+            for _ in 0..<3 {
+                if await tap(s, text: "Grant", attempts: 1) { break }
+            }
+            return await said.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        await openMagisk()
-        if await tap(serial, text: "OK", attempts: 8) {
-            log("Magisk asked for additional setup; accepted. The device is rebooting…")
-            try? await Task.sleep(for: .seconds(15))
-            guard let again = await waitForBoot(id) else { log("It did not come back after the setup reboot."); await stopAndWait(id); return false }
-            serial = again
-            try? await Task.sleep(for: .seconds(8))
+        /// For the self-test (MULTIPLATFORM_SNAP): what the screen shows at this step.
+        func snap(_ step: String) async {
+            guard ProcessInfo.processInfo.environment["MULTIPLATFORM_SNAP"] != nil else { return }
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "screencap -p /sdcard/s.png; uiautomator dump /sdcard/s.xml"], timeout: 30)
+            for e in ["png", "xml"] { _ = await runTool(adbURL(), ["-s", serial, "pull", "/sdcard/s.\(e)", supportURL.appendingPathComponent("root-\(api)-\(step).\(e)").path], timeout: 30) }
         }
 
-        // The first `su` from adb is refused, and that is what makes Magisk list
-        // the Shell entry — switched off. Turn it on.
-        var answer = await suAnswer()
-        if !answer.contains("uid=0") {
+        // The app looks for Magisk only when it starts. Opened too soon after the boot it says "Installed: N/A" and has no
+        // Superuser list (Android 11), so it is closed and opened again, a few times if need be.
+        var answer = ""
+        for round in 1...5 {
+            if round > 1 { _ = await runTool(adbURL(), ["-s", serial, "shell", "am", "force-stop", "com.topjohnwu.magisk"], timeout: 20) }
+            await installMagisk()
+            // Android 13 and newer: the question about notifications would lie over the app (older ones refuse the command, harmlessly).
+            _ = await runTool(adbURL(), ["-s", serial, "shell", "pm", "grant", "com.topjohnwu.magisk", "android.permission.POST_NOTIFICATIONS"], timeout: 20)
+            await openMagisk()
+            guard let setup = await acceptSetup(attempts: round == 1 ? 8 : 4) else { await snap("\(round)-stub"); continue }
+            if setup {
+                log("Magisk asked for additional setup; accepted. The device is rebooting…")
+                try? await Task.sleep(for: .seconds(15))
+                guard let again = await waitForBoot(id) else { log("It did not come back after the setup reboot."); await stopAndWait(id); return false }
+                serial = again
+                try? await Task.sleep(for: .seconds(8))
+            }
+            await snap("\(round)a-app")
+            // The first `su` from adb is refused, and that is what makes Magisk list
+            // the Shell entry — switched off. Turn it on.
+            answer = await suAnswer()
+            await snap("\(round)b-su")
+            if answer.contains("uid=0") { break }
             log("Allowing the adb shell in Magisk's Superuser list…")
             await openMagisk()
-            _ = await tap(serial, text: "Superuser", attempts: 6, lowest: true)
-            _ = await tapSwitch(serial, attempts: 6)
-            try? await Task.sleep(for: .seconds(2))
+            if await tap(serial, text: "Superuser", attempts: 4, lowest: true) {
+                _ = await tapSwitch(serial, attempts: 4)
+                try? await Task.sleep(for: .seconds(2))
+            }
+            await snap("\(round)c-list")
             answer = await suAnswer()
+            if answer.contains("uid=0") { break }
         }
         let ok = answer.contains("uid=0")
         log(ok ? "Root check passed: \(answer)" : "Root check FAILED. su said: \(answer.isEmpty ? "(nothing)" : answer)")
@@ -687,7 +736,7 @@ final class InstanceStore: ObservableObject {
             // Do not leave a device labelled "Root" that is not, nor a boot image
             // that does not work for this Android version.
             try? fm.removeItem(at: rootFlagURL(dir))
-            if createdRamdisk { try? fm.removeItem(at: magiskRamdiskURL(api: api)) }
+            if createdRamdisk { for f in [magiskRamdiskURL(api: api), magiskKernelURL(api: api)] { try? fm.removeItem(at: f) } }
             log("Root did not work on Android \(versionName(api)). The device was kept as a plain Play Store device"
                 + (createdRamdisk ? " and the unusable root image was removed." : "."))
             log("For root on this version, create a device of type Root instead.")
@@ -721,11 +770,11 @@ final class InstanceStore: ObservableObject {
         }
     }
 
-    /// Taps the node whose text is exactly `text`. `lowest` picks the bottom-most
+    /// Taps the node whose text is exactly `text` (Android 9 writes its buttons in capitals). `lowest` picks the bottom-most
     /// match, which is the tab bar rather than a screen title of the same name.
     private func tap(_ serial: String, text: String, attempts: Int, lowest: Bool = false) async -> Bool {
         for _ in 0..<attempts {
-            let hits = await uiNodes(serial).filter { $0.text == text }
+            let hits = await uiNodes(serial).filter { $0.text.caseInsensitiveCompare(text) == .orderedSame }
             if let hit = lowest ? hits.max(by: { $0.cy < $1.cy }) : hits.first {
                 _ = await runTool(adbURL(), ["-s", serial, "shell", "input", "tap", "\(hit.cx)", "\(hit.cy)"])
                 try? await Task.sleep(for: .seconds(2))

@@ -140,6 +140,24 @@ func runNewRootSelfTest(api: Int) async -> Int32 {
     let magiskSize = (try? FileManager.default.attributesOfItem(atPath: magiskRamdiskURL(api: api).path)[.size] as? Int) ?? 0
     check(plainRamdiskSize > 0 && plainRamdiskSize < magiskSize, "shared ramdisk.img stays the untouched one (\(plainRamdiskSize) < \(magiskSize))")
 
+    // Root must also be there at the next ordinary start, not only right after Magisk was set up.
+    if let rooted, rooted.kind == .playStoreRoot, store.launch(rooted) {
+        let up = await store.ready(rooted.id)
+        check(up, "rooted device starts again")
+        if up {
+            var su = ""
+            for s in await adb(["devices"]).split(separator: "\n").dropFirst().compactMap({ $0.contains("\tdevice") ? String($0.split(separator: "\t")[0]) : nil })
+                where await adb(["-s", s, "emu", "avd", "name"]).hasPrefix(rooted.id) {
+                for _ in 0..<6 where !su.contains("uid=0") { su = await adb(["-s", s, "shell", "su -c id 2>&1"], timeout: 20); try? await Task.sleep(for: .seconds(3)) }
+                print("      Play Store: \(await adb(["-s", s, "shell", "pm path com.android.vending"]).prefix(80))")
+            }
+            check(su.contains("uid=0"), "root is still there after the next start (\(su.prefix(60)))")
+        }
+        store.refreshRunning(); try? await Task.sleep(for: .seconds(1))
+        if let on = store.instances.first(where: { $0.id == rooted.id }) { store.stop(on) }
+        _ = await store.off(rooted.id)
+    }
+
     // 2. a plain Play Store device of the same version must NOT be rooted
     await store.create(version: version, kind: .playStore, name: "PlainTest\(api)", ram: 3072, cores: 2, resolution: phone)
     let plain = store.instances.first { $0.displayName == "PlainTest\(api)" }
@@ -168,6 +186,52 @@ func runNewRootSelfTest(api: Int) async -> Int32 {
 
     for d in [rooted, plain].compactMap({ $0 }) { if let f = store.instances.first(where: { $0.id == d.id }) { store.delete(f) } }
     check(!store.instances.contains { $0.displayName.hasSuffix("Test\(api)") }, "test devices removed")
+    print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
+    return failures == 0 ? 0 : 1
+}
+
+/// `MultiPlatform --selftest-root <api>`: creates a device of type "Root" through the real New flow, starts it twice, and asks for what
+/// the type promises: `adb root`, and a file written to /system that is still there after the next start.
+@MainActor
+func runRootSelfTest(api: Int) async -> Int32 {
+    let store = InstanceStore()
+    var failures = 0
+    func check(_ ok: Bool, _ what: String) { print("\(ok ? "PASS" : "FAIL")  \(what)"); if !ok { failures += 1 } }
+    func adb(_ args: [String]) async -> String {
+        await runTool(sdkURL.appendingPathComponent("platform-tools/adb"), args, timeout: 90).output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    guard let version = androidVersions.first(where: { $0.api == api }) else { return 2 }
+    await store.create(version: version, kind: .root, name: "AdbRoot\(api)", ram: 3072, cores: 2, resolution: resolutions[1])
+    for l in store.progress where !l.hasPrefix("[") && l.count < 160 { print("   | \(l)") }
+    guard let d = store.instances.first(where: { $0.displayName == "AdbRoot\(api)" }) else { check(false, "device was created"); return 1 }
+    check(d.kind == .root, "device is listed as Root")
+    for start in 1...2 {
+        guard let now = store.instances.first(where: { $0.id == d.id }), store.launch(now), await store.ready(d.id) else { check(false, "start \(start): booted"); break }
+        var serial = ""
+        for s in await adb(["devices"]).split(separator: "\n").dropFirst().compactMap({ $0.contains("\tdevice") ? String($0.split(separator: "\t")[0]) : nil })
+            where await adb(["-s", s, "emu", "avd", "name"]).split(whereSeparator: \.isNewline).first.map(String.init) == d.id { serial = s }
+        check(!serial.isEmpty, "start \(start): booted (\(serial))")
+        if serial.isEmpty { break }
+        print("      plain shell: \(await adb(["-s", serial, "shell", "id"]).prefix(60))")
+        print("      su from the shell: \(await adb(["-s", serial, "shell", "su 0 id 2>&1"]).prefix(90))")
+        print("      adb root: \(await adb(["-s", serial, "root"]))")
+        _ = await adb(["-s", serial, "wait-for-device"])
+        let id = await adb(["-s", serial, "shell", "id"])
+        check(id.contains("uid=0"), "start \(start): the shell is root (\(id.prefix(40)))")
+        print("      su from an app: \(await adb(["-s", serial, "shell", "su 10123 su 0 id 2>&1"]).prefix(120))")
+        if start == 1 {
+            let remount = await adb(["-s", serial, "remount"])
+            print("      remount: \(remount.replacingOccurrences(of: "\n", with: " / ").prefix(300))")
+            _ = await adb(["-s", serial, "shell", "echo works > /system/etc/multiplatform-root-test; sync"])
+        }
+        let read = await adb(["-s", serial, "shell", "cat /system/etc/multiplatform-root-test 2>&1"])
+        check(read == "works", start == 1 ? "a file can be written to /system (\(read.prefix(80)))" : "the file is still there after the next start (\(read.prefix(80)))")
+        store.refreshRunning(); try? await Task.sleep(for: .seconds(1))
+        if let on = store.instances.first(where: { $0.id == d.id }) { store.stop(on) }
+        _ = await store.off(d.id)
+    }
+    if let f = store.instances.first(where: { $0.id == d.id }) { store.delete(f) }
+    check(!store.instances.contains { $0.id == d.id }, "test device removed")
     print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
     return failures == 0 ? 0 : 1
 }

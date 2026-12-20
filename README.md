@@ -25,11 +25,11 @@ MultiPlatform is a multi-instance manager for Google's official Android emulator
 virtual phones; you create, start, clone and root them with a click, the way MEmu's Multiple Instance Manager works,
 but on a Mac and with real Google system images.
 
-- **Every version in one place**: Android 9, 10, 11, 12, 12L, 13, 14 and 15. A missing version downloads itself the first time you pick it.
+- **Every version in one place**: Android 9, 10, 11, 12, 13, 14 and 15. A missing version downloads itself the first time you pick it.
 - **Run several at once**: clone a phone and start the copies together, even of the same Android version. Clones are instant APFS copies and only use disk for what changes.
 - **Three device types**:
   - **Play Store**: Google Play, Chrome and Files, like a normal phone.
-  - **Play Store + Root**: the same, rooted with Magisk (`su` works), set up automatically. Tested on Android 12; the New dialog says, for each version, whether root is tested there.
+  - **Play Store + Root**: the same, rooted with Magisk (`su` works), set up automatically. Tested on every version, Android 9 to 15.
   - **Root**: Google's userdebug build with `adb root` and a writable `/system`.
 - **LineageOS**: Android 12 to 17 (19.1 to 24.0), downloaded and set up with one press. Versions 12 to 15 include Google Play; 16 and 17 do not.
 - **Makers' systems** (experimental): One UI, HyperOS, MIUI, OriginOS, MagicOS, ColorOS, XOS and others. The versions in the list are unofficial ports by other people, each started in the emulator first, and are downloaded from SourceForge with one press. You can also choose a system image (GSI) of your own. These files are their makers' property: MultiPlatform does not host them, and not every one starts.

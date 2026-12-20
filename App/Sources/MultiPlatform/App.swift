@@ -47,6 +47,13 @@ struct MultiPlatformApp: App {
                 fflush(stdout); exit(sdkState() == .ready ? 0 : 1)
             }
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--selftest-root"), i + 1 < CommandLine.arguments.count,
+           let api = Int(CommandLine.arguments[i + 1]) {
+            Task { @MainActor in
+                let code = await runRootSelfTest(api: api)
+                fflush(stdout); exit(code)
+            }
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--selftest-newroot"), i + 1 < CommandLine.arguments.count,
            let api = Int(CommandLine.arguments[i + 1]) {
             Task { @MainActor in

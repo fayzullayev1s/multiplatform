@@ -715,11 +715,6 @@ struct NewPage: View {
         FieldLabel(L("stepType")).padding(.top, 10)
         Seg(items: Kind.allCases.map { ($0, $0.rawValue) }, value: $kind)
         Text(kind.blurb).foregroundStyle(C.muted).font(.system(size: 12))
-        if kind == .playStoreRoot {
-            let r = rootVerified[version.api]
-            Text(L(r == true ? "rootOk" : r == false ? "rootBad" : "rootUnk", version.name))
-                .font(.system(size: 12)).foregroundStyle(r == true ? C.ok : r == false ? C.danger : C.warn)
-        }
     }
 
     @ViewBuilder private var lineageOS: some View {
@@ -847,7 +842,9 @@ struct VersionsPage: View {
     let back: () -> Void, ask: (Ask) -> Void, started: () -> Void
     @State private var sizes: [String: Int64] = [:]
     private struct Item: Identifiable { let v: AndroidVersion, k: Kind; var id: String { "\(v.api)-\(k.tag)" } }
-    private var items: [Item] { androidVersions.flatMap { v in [Item(v: v, k: .playStore), Item(v: v, k: .root)] } }
+    /// 12L only where an earlier version of the app downloaded it, so that it can still be deleted.
+    private var shown: [AndroidVersion] { androidVersions + [AndroidVersion(api: 32, name: "12L")].filter { v in [Kind.playStore, .root].contains { imageInstalled(api: v.api, kind: $0) } } }
+    private var items: [Item] { shown.flatMap { v in [Item(v: v, k: .playStore), Item(v: v, k: .root)] } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

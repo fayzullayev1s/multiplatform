@@ -94,7 +94,7 @@ func systemID(_ avdDir: URL) -> String? {
 
 /// Google's open-source image ("default", no Google apps) is the base: its kernel and
 /// drivers are free to change, which the Play Store image's licence does not allow.
-let systemAPIs = [31, 32, 33, 34, 35, 36, 37]     // older ones hold 32-bit programs Apple Silicon cannot run
+let systemAPIs = [31, 33, 34, 35, 36, 37]     // older ones hold 32-bit programs Apple Silicon cannot run
 func basePath(_ api: Int) -> String { "android-\(api == 37 ? "37.0" : "\(api)")" }
 func baseDir(_ api: Int) -> URL { sdkURL.appendingPathComponent("system-images/\(basePath(api))/default/arm64-v8a") }
 
