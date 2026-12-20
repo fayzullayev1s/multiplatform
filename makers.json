@@ -322,5 +322,29 @@
     "urls": [
       "https://downloads.sourceforge.net/project/mystic-gsi-updates/Oxygen/OxygenOS-131-oplus10pro-13-1689684692710-AB-20230819-MysticGSI.zip"
     ]
+  },
+  {
+    "id": "originos-15-537aa4",
+    "name": "OriginOS 15",
+    "family": "OriginOS",
+    "api": 35,
+    "gb": 4.0,
+    "play": true,
+    "sha256": "537aa4c343048f60fcba97a8f96b79a76f6ceb252512cbd69a2e2e7177e2a002",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/OriginOS/Originos-PD2307-15-compiler07121540-AB-20241013-MysticGSI.zip"
+    ]
+  },
+  {
+    "id": "originos-16-7c2691",
+    "name": "OriginOS 16",
+    "family": "OriginOS",
+    "api": 36,
+    "gb": 5.8,
+    "play": true,
+    "sha256": "7c2691d01f3e4f0ab1d6145024b8fec666c3c71216bad2664220012822b74a77",
+    "urls": [
+      "https://downloads.sourceforge.net/project/mystic-gsi-updates/Generic/Originos-k6993v1_64-16-compiler250923020245-AB-20251017-MysticGSI.zip"
+    ]
   }
 ]
