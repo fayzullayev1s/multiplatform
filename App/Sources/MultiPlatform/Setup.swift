@@ -65,7 +65,7 @@ final class SetupModel: ObservableObject {
     private func log(_ s: String) { lines.append(s); if lines.count > 300 { lines.removeFirst(80) } }
 
     private func download(_ url: URL, to dest: URL) async throws {
-        log("Downloading \(url.host ?? "")…")
+        log(L("jDown", url.host ?? ""))
         let (tmp, resp) = try await URLSession.shared.download(from: url)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         try? FileManager.default.removeItem(at: dest)
@@ -115,14 +115,14 @@ final class SetupModel: ObservableObject {
 
             log("Accepting the Android SDK licences…")
             _ = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", "--licenses"], stdin: String(repeating: "y\n", count: 30))
-            log("Installing the emulator and platform-tools (about 1.4 GB)…")
+            log(L("jTools"))
             let r = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", "emulator", "platform-tools"]) { line in
                 Task { @MainActor in self.log(line) }
             }
             guard r.status == 0, sdkState() == .ready else { throw SetupError("The emulator did not install. Exit \(r.status).") }
-            log("Done. Press New to create your first Android device.")
+            log(L("done"))
         } catch {
-            log("Failed: \(error.localizedDescription)"); failed = true
+            log(error.localizedDescription); failed = true
         }
     }
 }

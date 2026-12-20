@@ -35,7 +35,8 @@ but on a Mac and with real Google system images.
 - **Makers' systems** (experimental): One UI, HyperOS, MIUI, OriginOS, MagicOS, ColorOS, XOS and others. The versions in the list are unofficial ports by other people, each started in the emulator first, and are downloaded from SourceForge with one press. You can also choose a system image (GSI) of your own. These files are their makers' property: MultiPlatform does not host them, and not every one starts.
 - **Per-device settings**: screen size, memory and CPU cores from drop-down lists.
 - **Fast on Apple Silicon**: Google's emulator runs ARM64 images natively through Apple's Hypervisor.
-- **English, Russian and Uzbek**, dark and light.
+- **AI control**: Claude, Codex, Antigravity or a local model can run the app through MCP, and the window shows every step. See [AI control](#ai-control).
+- **Eight languages**: Uzbek, Russian, English, French, German, Chinese, Arabic and Spanish. Dark and light.
 - **Updates itself**: a new release shows up in the app with an **Update now** button.
 
 ## Download
@@ -54,6 +55,20 @@ Get it from the [latest release](../../releases/latest).
 3. On first launch MultiPlatform sets up Google's Android emulator (about 1.5 GB, once). If you already use
    Android Studio, it finds your existing SDK in `~/Library/Android/sdk` and skips this step.
 4. Press **New device**, choose a system and a version, and press **Create**.
+
+## AI control
+
+MultiPlatform has an [MCP](https://modelcontextprotocol.io) server inside, so any AI app that speaks MCP can list, create, start,
+stop, clone and change devices, install `.apk` files and look at a device's screen. The open window does the work, so you see who
+is doing what. If the app is closed, the first call opens it. An AI can move a device to the Trash but cannot empty the Trash.
+
+Open **Settings → AI control**, choose your AI and paste what was copied:
+
+- **Claude Code** and **Codex**: a command for the terminal.
+- **Other (JSON)**: for the settings file of Claude Desktop, Antigravity, LM Studio and other MCP hosts.
+
+The server listens only on this Mac, for your user account, and sends nothing anywhere. What an AI app does with the answers, such as
+screenshots, is up to that app.
 
 ## Updates
 

@@ -65,7 +65,7 @@ let makerSystems: [MakerSystem] = [
     .init(name: "One UI", makers: "Samsung", versions: "12–16", short: "S", folder: "OneUI", real: URL(string: "https://developer.samsung.com/remote-test-lab")!),
     .init(name: "HyperOS", makers: "Xiaomi, Redmi, Poco", versions: "13–16", short: "H", folder: "HyperOS", real: streaming),
     .init(name: "MIUI", makers: "Xiaomi, Redmi, Poco", versions: "12–14", short: "M", folder: "MIUI", real: streaming),
-    .init(name: "OriginOS", makers: "Vivo, iQOO", versions: "13–15", short: "V", folder: "OriginOS", real: streaming),
+    .init(name: "OriginOS", makers: "Vivo, iQOO", versions: "13–16", short: "V", folder: "OriginOS", real: streaming),
     .init(name: "Funtouch OS", makers: "Vivo, iQOO", versions: "13–14", short: "F", folder: "FuntouchOS", real: streaming),
     .init(name: "HiOS", makers: "Tecno", versions: "13–15", short: "T", folder: "Tecno", real: streaming),
     .init(name: "XOS", makers: "Infinix", versions: "12–13", short: "I", folder: "XOS", real: streaming),
@@ -474,6 +474,16 @@ enum SystemImage {
                 break
             }
         }
+        // OriginOS 16: audioserver dies in MediaTek's FeatureOption::getValues (stoi of an empty text: no MediaTek audio HAL answers here),
+        // and system_server then waits for it until the watchdog ends it. The function only reads options, so their defaults stay.
+        for path in ["/system/system_ext/lib64/libaudioutilmtk.so", "/system_ext/lib64/libaudioutilmtk.so"] where exists("/init.vivo.rc") && exists(path) {
+            let lib = tmp.appendingPathComponent("mtkaudio.so"), new = tmp.appendingPathComponent("mtkaudio-fixed.so"), label = tmp.appendingPathComponent("label-mtkaudio")
+            _ = ask("dump \(path) \(lib.path)")
+            if let d = fm.contents(atPath: lib.path), let fixed = returnAtOnce(d, symbolContaining: "FeatureOption9getValuesEv"), (try? fixed.write(to: new)) != nil {
+                replace(path, with: new, label: label)
+                break
+            }
+        }
         // One UI: keystore2 aborts (SIGABRT, restarts again and again) where Samsung's key service is missing; see keystoreNoAbort.
         if exists("/system/bin/keystore2") {
             let bin = tmp.appendingPathComponent("keystore2"), new = tmp.appendingPathComponent("keystore2-fixed"), label = tmp.appendingPathComponent("label-keystore2")
@@ -498,7 +508,33 @@ enum SystemImage {
         if !googleInit, exists("/system/bin/init") {
             let bin = tmp.appendingPathComponent("init-vivo"), new = tmp.appendingPathComponent("init-vivo-fixed"), label = tmp.appendingPathComponent("label-init-vivo")
             _ = ask("dump /system/bin/init \(bin.path)")
-            if let d = fm.contents(atPath: bin.path), let fixed = verifyNoReboot(d), (try? fixed.write(to: new)) != nil { replace("/system/bin/init", with: new, label: label) }
+            if let d = fm.contents(atPath: bin.path) {
+                let calm = verifyNoReboot(d), plain = noCompressOption(calm ?? d)
+                if let fixed = plain ?? calm, (try? fixed.write(to: new)) != nil { replace("/system/bin/init", with: new, label: label) }
+            }
+            // The same reader of the mount table is also in these two (see noCompressOption).
+            for (i, path) in ["/system/lib64/libfs_mgr.so", "/system/bin/vold"].enumerated() where exists(path) {
+                let file = tmp.appendingPathComponent("fstab\(i)"), fresh = tmp.appendingPathComponent("fstab\(i)-fixed"), tag = tmp.appendingPathComponent("label-fstab\(i)")
+                _ = ask("dump \(path) \(file.path)")
+                if let d = fm.contents(atPath: file.path), let fixed = noCompressOption(d), (try? fixed.write(to: fresh)) != nil { replace(path, with: fresh, label: tag) }
+            }
+        }
+        // The platform's bpfloader of Android 16 and newer also loads test programs on a build that is not "user" (fitToEmulator says "eng"
+        // there) and ends the phone when their files are missing ("bpfloader-failed": ColorOS 17). The base has these files.
+        // Systems whose programs still end in ".o" (HyperOS 16) do not ask for them.
+        if let google, let gat = systemOffset(of: google), isExt4(google, at: gat), exists("/system/bin/bpfloader"), exists("/system/etc/bpf/memevents/bpfMemEvents.bpf"),
+           ask("cat /system/build.prop").contains("ro.system.build.version.sdk=36\n") {      // the same condition as for "eng"
+            let theirs = "\(google.path)?offset=\(gat)", label = labelFile("u:object_r:system_bpf_object_file:s0")
+            let own = tmp.appendingPathComponent("label-bpf-own")
+            _ = ask("ea_get -f \(own.path) /system/etc/bpf/memevents/bpfMemEvents.bpf security.selinux")
+            let tag = (fm.contents(atPath: own.path)?.count ?? 0) > 0 ? own.path : label
+            for (i, name) in ["memevents/bpfMemEventsTest.bpf", "bpfRingbufProg.bpf", "kernelWakelockDurationTest.bpf"].enumerated() where !exists("/system/etc/bpf/\(name)") {
+                let file = tmp.appendingPathComponent("bpf\(i)")
+                _ = run(tool, ["-R", "dump /system/etc/bpf/\(name) \(file.path)", theirs])
+                guard (fm.contents(atPath: file.path)?.count ?? 0) > 0 else { continue }
+                commands += ["write \(file.path) /system/etc/bpf/\(name)", "set_inode_field /system/etc/bpf/\(name) mode 0100644", "set_inode_field /system/etc/bpf/\(name) uid 0",
+                             "set_inode_field /system/etc/bpf/\(name) gid 0", "ea_set -f \(tag) /system/etc/bpf/\(name) security.selinux"]
+            }
         }
         // OxygenOS 12 has only init.zygote64_32.rc, and init (told "zygote64" by fitToEmulator) stops at "Unable to read config file
         // '/system/etc/init/hw/init.zygote64.rc'": no zygote. The file is made from the other one without the 32-bit half.
@@ -749,6 +785,23 @@ enum SystemImage {
         //   becomes "if-nez (there is a service)", so no service gives null, as a local Binder already did.
         let lightsExtCode: [UInt8?] = [0x71, 0x10, nil, nil, 0x00, 0x00, 0x0c, 0x00, 0x20, 0x01, nil, nil, 0x12, 0x02, 0x38, 0x01, 0x0b, 0x00, 0x1a, 0x01, nil, nil,
                                        0x1a, 0x03, nil, nil, 0x71, 0x20, nil, nil, 0x31, 0x00, 0x1e, 0x06, 0x11, 0x02, 0x07, 0x01, 0x1f, 0x01]
+        // - vivo's Android 15 (OriginOS 15) takes the old (HIDL) fingerprint path, and without such a HAL HidlToAidlSessionAdapter's
+        //   setActiveGroup, enumerateEnrollments, getAuthenticatorIdForUpdateClient and generateChallenge call a null service: the NPE in
+        //   "FingerprintHandler" kills system_server. The calls become no-ops (the two that give a number give 0).
+        func supplierCall(_ invoke: [UInt8?], _ after: [UInt8?]) -> [UInt8?] { [0x54, nil, nil, nil, 0x72, 0x10, nil, nil, 0x00, 0x00, 0x0c, 0x00, 0x1f, 0x00, nil, nil] + invoke + after }
+        let fingerGroup = supplierCall([0x72, 0x30, nil, nil, 0x20, 0x03], [0x0e, 0x00])
+        let fingerList = supplierCall([0x72, 0x10, nil, nil, 0x00, 0x00], [0x0e, 0x00]), fingerNumber = supplierCall([0x72, 0x10, nil, nil, 0x00, 0x00], [0x0b, 0x00])
+        // - The same on vivo's Android 16: "set the active user" ends as failed without the HAL and is started again at once, without end (the
+        //   log flood and the queue slow the whole phone until the watchdog ends it). "if-nez (there is a HAL), go and tell it" becomes
+        //   "if-eqz (there is none), go past telling it": the user counts as set.
+        let fingerUser: [UInt8?] = [0x39, 0x04, 0x0f, 0x00, 0x1a, 0x04, nil, nil, 0x71, 0x20, nil, nil, 0x40, 0x00, 0x54, 0x84, nil, nil, 0x72, 0x30, nil, nil, 0x84, 0x01, 0x0e, 0x00, 0x0d, 0x02, 0x28, nil,
+                                    0x54, 0x84, nil, nil, 0x6e, 0x10, nil, nil, 0x04, 0x00, 0x0c, 0x04, 0x6e, 0x30, nil, nil, 0x23, 0x04, 0x54, 0x84]
+        // - vivo reports each question about a permission to its own service (vivo_behavior_service), which is not here: every call looks for it
+        //   again, and the thousands of them at the start hold the "ActivityManager" thread until the watchdog ends system_server
+        //   (OriginOS 16). The report (a call in a try of its own that only swallows errors) is left out.
+        let behavior: [UInt8?] = [0x71, 0x00, nil, nil, 0x00, 0x00, 0x0c, 0x00, 0x6e, 0x10, nil, nil, 0x00, 0x00, 0x0c, 0x00, 0x71, 0x00, nil, nil, 0x00, 0x00, 0x0a, 0x01, 0x13, 0x02, nil, nil,
+                                  0x6e, 0x30, nil, nil, 0x10, 0x02, 0x28, 0x03, 0x0d, 0x00, 0x28, 0xfe]
+        let vivo = exists("/init.vivo.rc") ? "/system/framework/services.jar" : ""
         var patchedJars = [String: URL]()      // a jar can take more than one patch: the next one starts from the last result
         for (jarPath, code, at, bytes, needs) in [("/system/framework/services.jar", lightsCode, 4, [0x28, 0x06, 0, 0] as [UInt8], "MiuiLightsService"),
                                                  (xiaomi ?? "", vibratorCode, 0, [0, 0, 0, 0] as [UInt8], "vibratorfeature"),
@@ -768,6 +821,11 @@ enum SystemImage {
                                                  ("/system/framework/semwifi-service.jar", sehWifiCatches[2].0.map { $0 }, 0, sehWifiCatches[2].1, "sehwifi"),
                                                  ("/system/framework/semwifi-service.jar", sehWifiCatches[3].0.map { $0 }, 0, sehWifiCatches[3].1, "sehwifi"),
                                                  ("/system/framework/semwifi-service.jar", sehWifiCatches[4].0.map { $0 }, 0, sehWifiCatches[4].1, "sehwifi"),
+                                                 (vivo, fingerGroup, 16, [UInt8](repeating: 0, count: 6), "finger"),
+                                                 (vivo, fingerList, 16, [UInt8](repeating: 0, count: 6), "finger"),
+                                                 (vivo, fingerNumber, 16, [0x16, 0x00, 0, 0, 0, 0, 0, 0] as [UInt8], "finger"),
+                                                 (vivo, fingerUser, 0, [0x38, 0x04, 0x18, 0x00] as [UInt8], "finger16"),
+                                                 (vivo, behavior, 28, [UInt8](repeating: 0, count: 6), "behavior"),
                                                  ("/system/framework/QPerformance.jar", qperfCode, 18, [UInt8](repeating: 0, count: 8), "qperf")] where !jarPath.isEmpty && exists(jarPath) {
             let jar = tmp.appendingPathComponent("jar-\(labels)"), label = tmp.appendingPathComponent("label-jar-\(labels)"), new = tmp.appendingPathComponent("fixed-\(labels)")
             labels += 1
@@ -778,7 +836,7 @@ enum SystemImage {
                 _ = ask("dump \(known) \(miui.path)")
                 guard let m = fm.contents(atPath: miui.path), m.range(of: Data("com/android/server/lights/MiuiLightsService".utf8)) != nil else { continue }
             }
-            guard let j = fm.contents(atPath: jar.path), let fixed = patchJar(j, code, at: at, with: bytes, all: needs == "round" || needs == "sehwifi" || needs == "honor13"), (try? fixed.write(to: new)) != nil else { continue }
+            guard let j = fm.contents(atPath: jar.path), let fixed = patchJar(j, code, at: at, with: bytes, all: needs == "round" || needs == "finger" || needs == "behavior" || needs == "sehwifi" || needs == "honor13"), (try? fixed.write(to: new)) != nil else { continue }
             replace(jarPath, with: new, label: label)
             patchedJars[jarPath] = new
             let base = String(jarPath.dropLast(4)), name = (base as NSString).lastPathComponent, folder = (base as NSString).deletingLastPathComponent
@@ -887,6 +945,8 @@ enum SystemImage {
             if !texts.contains(where: { $0.0.hasPrefix("service zygote_secondary") }) {
                 texts.append(("service zygote_secondary /system/bin/app_process32", "service zygote_secondary /system/bin/app_process--"))
             }
+            // vivo (OriginOS 15) runs 32-bit apps through a translator; its zygote stops with SIGILL again and again here.
+            texts.append(("service zygote_tango /system/bin/app_process32", "service zygote_tango /system/bin/app_process--"))
             texts.append(("service drm /system/bin/drmserver\n", "service drm /system/bin/drmserve-\n"))             // 32-bit only in some systems
             texts.append(("/system/bin/mediaserver32\n", "/system/bin/mediaserver3-\n"))
             texts.append(("\0libaudio_param_parser-sys@8.1.so\0", "\0libaudio_param_parser-sys@8.1.sx\0"))
@@ -895,6 +955,8 @@ enum SystemImage {
                 // HyperOS 16's "internal problem" dialog comes from Build.isBuildConsistent(), which is true at once
                 // for an "eng" build (the fingerprints of system and vendor never match with Google's base vendor part).
                 texts.append(("\nro.build.type=user\n", "\nro.build.type=eng\n\n"))
+                // ColorOS 17, realme UI 17: with this on, surfaceflinger waits without end for Qualcomm's GPU file (/sys/class/kgsl/...).
+                texts.append(("\npersist.sys.renderengine.retry=1\n", "\npersist.sys.renderengine.retry=0\n"))
                 texts.append(("\0liboplusNetd.so\0", "\0liboplusNetX.so\0"))
                 texts.append(("/liboplusNetd.so\0", "/liboplusNetX.so\0"))
             }
@@ -1128,7 +1190,7 @@ enum SystemImage {
             var i = off
             while i + 8 <= off + size {
                 let w = word(i), n = word(i + 4)
-                if w & 0x9F00_0000 == 0x9000_0000, n & 0xFFC0_0000 == 0x9100_0000, Int(n >> 5 & 31) == Int(w & 31), Int(n & 31) == 1 {
+                if w & 0x9F00_0000 == 0x9000_0000, n & 0xFFC0_0000 == 0x9100_0000, Int(n >> 5 & 31) == Int(w & 31), Int(n & 31) == Int(w & 31) {      // x1, or (OriginOS 16) a saved register
                     var imm = Int((w >> 5) & 0x7FFFF) << 2 | Int((w >> 29) & 3)
                     if imm & (1 << 20) != 0 { imm -= 1 << 21 }
                     let pc = vaddr + (i - off)
@@ -1141,6 +1203,40 @@ enum SystemImage {
                     }
                 }
                 i += 4
+            }
+        }
+        return nil
+    }
+
+    /// vivo's reader of the mount table (OriginOS 16: in init, libfs_mgr.so and vold) adds ",compress_algorithm=..." to the options of /data
+    /// on every kernel from 6.1 on. The emulator's kernel does not know the option, so /data is never mounted and nothing starts. The
+    /// block is left out: the check "is this /data?" in front of it (bl memcmp; cbnz w0, past the block) always jumps. Nil when the
+    /// file (arm64) has no such place.
+    static func noCompressOption(_ bin: Data) -> Data? {
+        var b = [UInt8](bin)
+        func u16(_ o: Int) -> Int { o + 2 <= b.count ? Int(b[o]) | Int(b[o + 1]) << 8 : 0 }
+        func u32(_ o: Int) -> Int { u16(o) | u16(o + 2) << 16 }
+        func u64(_ o: Int) -> Int { u32(o) | u32(o + 4) << 32 }
+        func word(_ o: Int) -> UInt32 { UInt32(truncatingIfNeeded: u32(o)) }
+        guard b.count > 64, Array(b[0..<4]) == [0x7f, 0x45, 0x4c, 0x46], b[4] == 2, u16(18) == 183,
+              let at = b.firstRange(of: Array("\0,compress_algorithm=\0".utf8)).map({ $0.lowerBound + 1 }) else { return nil }
+        let parts = (0..<u16(56)).map { u64(32) + $0 * u16(54) }.filter { u32($0) == 1 }.map { (run: u32($0 + 4) & 1 != 0, off: u64($0 + 8), vaddr: u64($0 + 16), size: u64($0 + 32)) }
+        guard let home = parts.first(where: { at >= $0.off && at < $0.off + $0.size }) else { return nil }
+        let want = at - home.off + home.vaddr
+        for p in parts where p.run {
+            for i in stride(from: p.off, to: p.off + p.size - 8, by: 4) {
+                let w = word(i), n = word(i + 4)
+                guard w & 0x9F00_0000 == 0x9000_0000, n & 0xFFC0_0000 == 0x9100_0000, n >> 5 & 31 == w & 31 else { continue }       // adrp, add
+                var imm = Int((w >> 5) & 0x7FFFF) << 2 | Int((w >> 29) & 3)
+                if imm & (1 << 20) != 0 { imm -= 1 << 21 }
+                guard ((p.vaddr + i - p.off) & ~0xFFF) + (imm << 12) + Int(n >> 10 & 0xFFF) == want else { continue }
+                for o in stride(from: i, to: max(p.off + 4, i - 0x300), by: -4) where word(o) & 0xFF80_001F == 0x3500_0000 && word(o - 4) >> 26 == 0x25 {
+                    let words = word(o) >> 5 & 0x7FFFF                  // a jump forward (bit 23 clear), in instructions
+                    guard o + Int(words) * 4 > i else { continue }
+                    let v = 0x1400_0000 | words                         // b <the same place>
+                    for k in 0..<4 { b[o + k] = UInt8(v >> UInt32(8 * k) & 255) }
+                    return Data(b)
+                }
             }
         }
         return nil
@@ -1312,7 +1408,7 @@ enum SystemImage {
                     guard let d = try f.read(upToCount: min(left, 1 << 23)), !d.isEmpty else { return 0 }
                     try out.write(contentsOf: d); return d.count
                 }
-                if got == 0 { throw SetupError("The system file is incomplete.") }
+                if got == 0 { throw SetupError(L("eIncomplete")) }
                 left -= got
             }
         }
@@ -1323,7 +1419,7 @@ enum SystemImage {
         try f.seek(toOffset: UInt64(h.u16(8)))
         var at = start
         for _ in 0..<h.u32(20) {
-            guard let c = try f.read(upToCount: chunkHead), c.count == chunkHead else { throw SetupError("The system file is incomplete.") }
+            guard let c = try f.read(upToCount: chunkHead), c.count == chunkHead else { throw SetupError(L("eIncomplete")) }
             let bytes = c.u32(4) * block
             try out.seek(toOffset: UInt64(at))
             switch c.u16(0) {
@@ -1357,12 +1453,12 @@ enum SystemImage {
             let list = await runTool(URL(fileURLWithPath: "/usr/bin/bsdtar"), ["-tf", file.path]).output.split(whereSeparator: \.isNewline).map(String.init)
             let images = list.filter { $0.lowercased().hasSuffix(".img") }
             guard let pick = images.first(where: { $0.lowercased().contains("system") && !$0.lowercased().contains("system_ext") }) ?? (images.count == 1 ? images[0] : nil) else {
-                throw SetupError("There is no system image in this file.")
+                throw SetupError(L("eNoImage"))
             }
             r = await runTool(sh, ["-c", "/usr/bin/bsdtar -xOf \"$1\" \"$2\" > \"$3\"", "sh", file.path, pick, out.path])
-        default: throw SetupError("Choose an .img, .gz, .xz, .zip or .7z file.")
+        default: throw SetupError(L("ePickType"))
         }
-        guard r.status == 0 else { throw SetupError("Could not unpack the file. \(r.output.suffix(200))") }
+        guard r.status == 0 else { throw SetupError(L("eUnpack", String(r.output.suffix(200)))) }
         return out
     }
 
@@ -1373,7 +1469,7 @@ enum SystemImage {
         try? fm.removeItem(at: work); try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
         let part = try await unpack(file, into: work)
-        guard format(part) != .unknown else { throw SetupError("This file is not an Android system image.") }
+        guard format(part) != .unknown else { throw SetupError(L("eNotAndroid")) }
         let made = work.appendingPathComponent("image")
         // An APFS clone: only the new system takes space.
         let r = await runTool(URL(fileURLWithPath: "/bin/cp"), ["-c", "-R", base.path, made.path])

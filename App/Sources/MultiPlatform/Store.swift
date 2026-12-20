@@ -217,6 +217,7 @@ final class InstanceStore: ObservableObject {
         let id = inst.id
         Task {
             if !(await waitStopped(id, timeout: 60)), let left = await runningPID(id), left == pid { kill(pid, SIGKILL); _ = await waitStopped(id, timeout: 15) }
+            if notice == L("mStopping", inst.displayName) { say(L("aiOff", inst.displayName)) }
             reload()
         }
     }
@@ -299,13 +300,14 @@ final class InstanceStore: ObservableObject {
     // MARK: Tools for a running device
 
     /// Starts the device if it is off, waits for Android, then installs each file.
-    func installAPKs(_ inst: Instance, _ files: [URL]) async {
+    @discardableResult
+    func installAPKs(_ inst: Instance, _ files: [URL]) async -> Bool {
         let apks = files.filter { $0.pathExtension.lowercased() == "apk" }
-        guard !apks.isEmpty, !busy.contains(inst.id) else { return }
+        guard !apks.isEmpty, !busy.contains(inst.id) else { return false }
         busy.insert(inst.id); defer { busy.remove(inst.id) }
-        if !inst.running, !launch(inst) { return }
+        if !inst.running, !launch(inst) { return false }
         say(L("mWaitBoot", inst.displayName))
-        guard let serial = await waitForBoot(inst.id) else { say(L("mStartFail", inst.displayName), bad: true); return }
+        guard let serial = await waitForBoot(inst.id) else { say(L("mStartFail", inst.displayName), bad: true); return false }
         var good: [String] = []
         for f in apks {
             say(L("mInstalling", f.lastPathComponent))
@@ -313,11 +315,12 @@ final class InstanceStore: ObservableObject {
             guard r.status == 0, r.output.contains("Success") else {
                 // adb explains itself as "Failure [INSTALL_FAILED_…]".
                 let why = r.output.range(of: "INSTALL_[A-Z_]+", options: .regularExpression).map { String(r.output[$0]) } ?? "adb \(r.status)"
-                say(L("mInstallFail", f.lastPathComponent, why), bad: true); return
+                say(L("mInstallFail", f.lastPathComponent, why), bad: true); return false
             }
             good.append(f.deletingPathExtension().lastPathComponent)
         }
         say(L("mInstalled", good.joined(separator: ", ")))
+        return true
     }
 
     @discardableResult
@@ -336,7 +339,7 @@ final class InstanceStore: ObservableObject {
             try? FileManager.default.removeItem(at: dest)
             say(L("mShotFail"), bad: true); return nil
         }
-        say(L("mShot"))
+        if folder == nil { say(L("mShot")) }
         return dest
     }
 
@@ -381,13 +384,13 @@ final class InstanceStore: ObservableObject {
     }
 
     private func fetchPackage(_ pkg: String, check dir: URL) async -> Bool {
-        log("Downloading \(pkg). This happens once per version.")
+        log(L("jDown", pkg))
         _ = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", "--licenses"], stdin: String(repeating: "y\n", count: 30))
         let r = await runTool(sdkManagerURL, ["--sdk_root=\(sdkURL.path)", pkg]) { line in
             Task { @MainActor in self.log(line) }
         }
         percent = nil
-        guard r.status == 0, FileManager.default.fileExists(atPath: dir.appendingPathComponent("system.img").path) else { log("Download failed."); return false }
+        guard r.status == 0, FileManager.default.fileExists(atPath: dir.appendingPathComponent("system.img").path) else { log(L("eDownload")); return false }
         return true
     }
 
@@ -457,6 +460,20 @@ final class InstanceStore: ObservableObject {
     }
 
     private func adbURL() -> URL { sdkURL.appendingPathComponent("platform-tools/adb") }
+
+    /// For the AI: true once Android has started; false if the emulator quits or six minutes pass.
+    func ready(_ id: String) async -> Bool {
+        for n in 0..<36 {
+            if await waitForBoot(id, timeout: 10) != nil { return true }
+            if n > 0, await runningPID(id) == nil { return false }
+        }
+        return false
+    }
+    func off(_ id: String) async -> Bool {
+        let gone = await waitStopped(id, timeout: 80)
+        if gone, let i = instances.firstIndex(where: { $0.id == id }) { instances[i].running = false; instances[i].pid = nil }
+        return gone
+    }
 
     /// The adb serial of the running emulator that is AVD `id`, once it has booted.
     private func waitForBoot(_ id: String, timeout: TimeInterval = 360) async -> String? {
@@ -743,7 +760,7 @@ final class InstanceStore: ObservableObject {
         if kind == .playStoreRoot, !(await makeRooted(id: id, api: version.api)) { jobFailed = true; reload(); return }
         reload()
         if count > 1, let first = instances.first(where: { $0.id == id }) {
-            log("Making \(count - 1) more…")
+            log(L("jMore", count - 1))
             await clone(first, count: count - 1)
         }
         log(L("done"))
@@ -752,7 +769,7 @@ final class InstanceStore: ObservableObject {
     /// Creates the device and writes its settings; returns its id.
     private func makeDevice(pkg: String, name: String, ram: Int, cores: Int, resolution: Resolution, system: InstalledSystem? = nil) async -> String? {
         let id = uniqueID(from: name)
-        log("Creating device \(id)…")
+        log(L("jDevice", id))
         let r = await runTool(avdManagerURL, ["create", "avd", "-n", id, "-k", pkg, "-d", "pixel_6", "--force"], stdin: "no\n")
         guard r.status == 0 else { log(r.output); return nil }
         let dir = avdRootURL.appendingPathComponent("\(id).avd")
@@ -787,7 +804,7 @@ final class InstanceStore: ObservableObject {
         do {
             let pkg = "system-images;\(basePath(api));default;arm64-v8a"
             if !FileManager.default.fileExists(atPath: baseDir(api).appendingPathComponent("system.img").path) {
-                guard await fetchPackage(pkg, check: baseDir(api)) else { throw SetupError("Google's base for this Android version did not download.") }
+                guard await fetchPackage(pkg, check: baseDir(api)) else { throw SetupError(L("eNoDown", pkg)) }
             }
             var sys: InstalledSystem
             switch source {
@@ -796,7 +813,7 @@ final class InstanceStore: ObservableObject {
                 sys = InstalledSystem(id: b.id, name: b.name, api: b.api, short: makerSystems.first { $0.name == b.family }?.short ?? "L", family: b.family ?? "LineageOS", starts: true)
                 if !systems.contains(where: { $0.id == b.id }) {
                     let file = try await fetch(b)
-                    log("Putting \(b.name) into the emulator image…")
+                    log(L("jPut", b.name))
                     try await SystemImage.build(sys, base: baseDir(api), file: file)
                     try? FileManager.default.removeItem(at: file)
                 }
@@ -804,19 +821,19 @@ final class InstanceStore: ObservableObject {
                 let base = sanitizedID("\(m.name)-\(versionName(a))"), taken = Set(systems.map(\.id))
                 let id = taken.contains(base) ? (2...).lazy.map { "\(base)-\($0)" }.first { !taken.contains($0) }! : base
                 sys = InstalledSystem(id: id, name: "\(m.name) \(versionName(a))\(id == base ? "" : " #" + id.split(separator: "-").last!)", api: a, short: m.short, family: m.name)
-                log("Putting \(file.lastPathComponent) into the emulator image…")
+                log(L("jPut", file.lastPathComponent))
                 try await SystemImage.build(sys, base: baseDir(api), file: file)
             }
             systems = installedSystems()
             guard let id = await makeDevice(pkg: pkg, name: name.isEmpty ? sys.name : name, ram: ram, cores: cores, resolution: resolution, system: sys) else {
-                throw SetupError("The device was not created.")
+                throw SetupError(L("eNoDevice"))
             }
             reload()
-            guard let inst = instances.first(where: { $0.id == id }) else { throw SetupError("The device was not created.") }
-            if count > 1 { log("Making \(count - 1) more…"); await clone(inst, count: count - 1) }
+            guard let inst = instances.first(where: { $0.id == id }) else { throw SetupError(L("eNoDevice")) }
+            if count > 1 { log(L("jMore", count - 1)); await clone(inst, count: count - 1) }
             if sys.starts != true {
                 // Nobody has tried this file in the emulator, so find out now. 8 minutes: MIUI 14's first start takes almost 5.
-                log("First start, to see whether this system works here (up to 8 minutes)…")
+                log(L("jFirst"))
                 let up = launch(inst) ? await waitForBoot(id, timeout: 480) : nil
                 sys.starts = up != nil
                 try? sys.save(in: sys.dir)
@@ -838,8 +855,8 @@ final class InstanceStore: ObservableObject {
         guard free >= need else { throw SetupError(L("sysNoRoom", b.name, bytes(need), bytes(free))) }
         let file = dir.appendingPathComponent("\(b.id).\(first.pathExtension)")
         for url in b.urls {
-            log("Downloading \(url.lastPathComponent) from \(url.host() ?? "")…")
-            guard let total = await remoteSize(url) else { log("The server did not answer."); continue }
+            log(L("jDown", "\(url.lastPathComponent) (\(url.host() ?? ""))"))
+            guard let total = await remoteSize(url) else { log(L("eServer")); continue }
             // The total is part of the name: pieces of another file are never put together.
             let n = 4, step = (total + Int64(n) - 1) / Int64(n)
             let parts = (0..<n).map { dir.appendingPathComponent("\(b.id).\(total).part\($0)") }
@@ -853,15 +870,15 @@ final class InstanceStore: ObservableObject {
                 return await g.reduce(true) { $0 && $1 }
             }
             watch.cancel(); percent = nil
-            guard done else { log("The connection keeps breaking off. What has arrived is kept for the next try."); continue }
-            log("Checking the file…")
+            guard done else { log(L("eBreaks")); continue }
+            log(L("jCheck"))
             let joined = await runTool(URL(fileURLWithPath: "/bin/sh"), ["-c", "out=$1; shift; for p; do /bin/cat \"$p\" && /bin/rm \"$p\" || exit 1; done > \"$out\"", "sh", file.path] + parts.map(\.path))
             let sum = await runTool(URL(fileURLWithPath: "/usr/bin/shasum"), ["-a", b.sha256.count == 40 ? "1" : "256", file.path]).output.prefix(b.sha256.count)
             if joined.status == 0, sum == b.sha256 { return file }
-            log("The file is not the expected one.")
+            log(L("eWrongFile"))
             try? fm.removeItem(at: file)
         }
-        throw SetupError("\(b.name) did not download.")
+        throw SetupError(L("eNoDown", b.name))
     }
 }
 

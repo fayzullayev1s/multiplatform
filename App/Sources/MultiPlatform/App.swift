@@ -8,6 +8,8 @@ struct MultiPlatformApp: App {
     @StateObject private var prefs = Prefs.shared
 
     init() {
+        // What an AI host starts: no window, only JSON on stdin and stdout.
+        if CommandLine.arguments.dropFirst().first == "mcp" { MCPBridge.run() }
         OldName.bring()
         // --draw-icon S24 out.png: the Dock icon as a file, for looking at it.
         if let i = CommandLine.arguments.firstIndex(of: "--draw-icon"), i + 2 < CommandLine.arguments.count {
@@ -98,6 +100,7 @@ struct MultiPlatformApp: App {
                 .environmentObject(setup)
                 .environmentObject(prefs)
                 .task { await updater.check() }
+                .task { AIControl.shared.start(store) }
                 .task { if let c = launchArg("--clicks") { await playClicks(c) } }
                 .onAppear { prefs.applyLook() }
                 .scrollIndicators(.never)       // no scroll bar anywhere: the trackpad or the mouse wheel scrolls

@@ -119,6 +119,7 @@ extension View {
                         .animation(glide, value: at).transition(.opacity)
                 }
             }.allowsHitTesting(false)
+            .environment(\.layoutDirection, .leftToRight)   // the places are counted from the left, in Arabic too
         }
         return self
             .backgroundPreferenceValue(Stops.self) { if !over { layer($0) } }
@@ -181,6 +182,7 @@ struct DropLayer: View {
                 panel(d, in: g)
             }
         }
+        .environment(\.layoutDirection, .leftToRight)   // places are counted from the left; the rows turn back below
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { _ in drop.close() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in drop.close() }
     }
@@ -190,9 +192,10 @@ struct DropLayer: View {
         let full: CGFloat = d.items.reduce(CGFloat(12)) { sum, it in sum + (it.line ? 13 : 32) }
         let h: CGFloat = min(full, g.size.height * 0.7)
         let w = max(d.right ? 220 : 0, b.width)
-        let x = max(8, min(d.right ? b.maxX - w : b.minX, g.size.width - w - 8))
+        let x = max(8, min(d.right && !currentLang.rtl ? b.maxX - w : b.minX, g.size.width - w - 8))
         let up = b.maxY + 6 + h > g.size.height - 8
         let y = up ? max(8, b.minY - h - 6) : b.maxY + 6
+        let side: CGFloat = !d.right ? 0.5 : currentLang.rtl ? 0 : 1     // the button's side
         return ScrollView {
             VStack(spacing: 0) {
                 ForEach(d.items.indices, id: \.self) { i in
@@ -203,12 +206,15 @@ struct DropLayer: View {
             .glider(drop.hot) { RoundedRectangle(cornerRadius: 8).fill(C.panel3) }
             .padding(6)
         }
+        .environment(\.layoutDirection, currentLang.rtl ? .rightToLeft : .leftToRight)
         .scrollDisabled(full <= h).scrollIndicators(.never)
         .frame(width: w, height: h)
         .background(RoundedRectangle(cornerRadius: 13).fill(C.panel2))
         .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(C.line))
         .compositingGroup().shadow(color: .black.opacity(0.4), radius: 18, y: 10)
-        .transition(.menu(UnitPoint(x: d.right ? 1 : 0.5, y: up ? 1 : 0)))
+        // The transition also takes in the offset below, so its anchor counts from where the menu was before the offset:
+        // without x and y the menu came flying from the window's top left corner, not from its button.
+        .transition(.menu(UnitPoint(x: x / w + side, y: y / h + (up ? 1 : 0))))
         .offset(x: x, y: y)
         .id(d.id)
     }

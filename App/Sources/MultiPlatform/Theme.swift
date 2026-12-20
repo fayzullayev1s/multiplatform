@@ -25,6 +25,8 @@ enum C {
 
 /// Every button, field and segment in a row is this tall.
 let H: CGFloat = 34
+/// Everything on a page starts and ends this far from the panel's line, at the top as at the sides.
+let EDGE: CGFloat = 14
 
 struct Btn: ButtonStyle {
     enum Kind { case normal, primary, ghost, danger }

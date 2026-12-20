@@ -66,28 +66,28 @@ final class Updater: ObservableObject {
         let work = fm.temporaryDirectory.appendingPathComponent("multiplatform-update-\(UUID().uuidString)")
         do {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
-            status = "Downloading MultiPlatform \(rel.version)…"
+            status = L("uDown", rel.version)
             let (tmp, resp) = try await URLSession.shared.download(from: asset.browser_download_url)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw SetupError("Download failed.") }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw SetupError(L("eDownload")) }
             let dmg = work.appendingPathComponent(asset.name)
             try fm.moveItem(at: tmp, to: dmg)
 
             if let digest = asset.digest, digest.hasPrefix("sha256:") {
                 let r = await runTool(URL(fileURLWithPath: "/usr/bin/shasum"), ["-a", "256", dmg.path])
                 let got = r.output.split(separator: " ").first.map(String.init) ?? ""
-                guard got == String(digest.dropFirst(7)) else { throw SetupError("The download is damaged (checksum mismatch).") }
+                guard got == String(digest.dropFirst(7)) else { throw SetupError(L("eDamaged")) }
             }
 
-            status = "Installing…"
+            status = L("uInst")
             let mount = work.appendingPathComponent("mnt")
             let a = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"),
                                   ["attach", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
-            guard a.status == 0 else { throw SetupError("Could not open the update.") }
+            guard a.status == 0 else { throw SetupError(L("eOpenUpd")) }
             let staged = work.appendingPathComponent("MultiPlatform.app")
             let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("MultiPlatform.app").path, staged.path])
             _ = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"), ["detach", mount.path, "-force"])
             guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/MultiPlatform").path) else {
-                throw SetupError("The update has no MultiPlatform app inside.")
+                throw SetupError(L("eOpenUpd"))
             }
 
             // A detached helper waits for this app to quit, swaps the bundle, and
@@ -105,7 +105,7 @@ final class Updater: ObservableObject {
             try p.run()
             NSApp.terminate(nil)
         } catch {
-            status = "Update failed: \(error.localizedDescription)"
+            status = L("uFail", error.localizedDescription)
         }
     }
 }

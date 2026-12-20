@@ -14,6 +14,7 @@ struct RootView: View {
     @EnvironmentObject var updater: Updater
     @EnvironmentObject var setup: SetupModel
     @EnvironmentObject var prefs: Prefs
+    @ObservedObject private var ai = AIControl.shared
     @State private var page: Page = .home
     @State private var query = ""
     @State private var filter = "all"
@@ -50,7 +51,9 @@ struct RootView: View {
         .overlay { overlay }
         .overlay { DropLayer() }
         .font(.system(size: 13)).foregroundStyle(C.text)
+        .environment(\.layoutDirection, prefs.lang.rtl ? .rightToLeft : .leftToRight)   // Arabic reads from the right
         .id(prefs.lang)
+        .onReceive(AIControl.shared.$page) { if let p = $0 { follow(p) } }
         .onAppear { launchState(); if !shown { Motion.way = .swap; withAnimation(glide) { shown = true } } }
         // macOS gives the first text field the focus; the window should open quiet.
         .task { try? await Task.sleep(for: .milliseconds(50)); searching = false }
@@ -76,6 +79,12 @@ struct RootView: View {
         if p != page { go(p, d == 0 ? .back : .rail(d > 0 ? 1 : -1)) }
     }
     private func go(_ p: Page, _ way: Motion.Way) { Motion.way = way; withAnimation(ease) { page = p } }
+    /// Shows where the AI works, unless the person is in the middle of something.
+    private func follow(_ p: Page) {
+        AIControl.shared.page = nil
+        guard !modal, page != .new, page != p else { return }
+        Motion.tile = nil; go(p, p == .home ? .back : .deeper)
+    }
     private func openDevice(_ i: Instance) {
         Motion.tile = Motion.pointer(in: area)
         go(.detail(i.id), Motion.tile.map { .grow($0) } ?? .deeper)
@@ -118,7 +127,7 @@ struct RootView: View {
 
     private var bar: some View {
         HStack(spacing: 14) {
-            Text("MultiPlatform").font(.system(size: 15, weight: .bold)).padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)
+            Text("MultiPlatform").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(C.muted)
                 TextField("", text: $query, prompt: Text(L("search")).foregroundStyle(C.muted)).textFieldStyle(.plain).focused($searching)
@@ -140,12 +149,25 @@ struct RootView: View {
                     Seg(items: [(true, "square.grid.2x2"), (false, "list.bullet")], value: Binding(get: { prefs.grid }, set: { Motion.way = .swap; prefs.grid = $0 }), icons: true)
                         .help("\(L("viewGrid")) / \(L("viewList"))").transition(.item)
                 }
-                Button(L("newDevice"), action: new).buttonStyle(Btn(kind: .primary)).keyboardShortcut("n", modifiers: .command)
-                    .opacity(page == .new ? 0 : 1).disabled(page == .new)
+                // One place for the page's own button. A device is created from the list of devices, so only that page offers it.
+                if page == .home {
+                    Button(action: new) { barLabel("newDevice") }.buttonStyle(Btn(kind: .primary)).keyboardShortcut("n", modifiers: .command).transition(.item)
+                } else if page == .trash && !store.trash.isEmpty {
+                    Button(action: askEmpty) { barLabel("emptyTrash") }.buttonStyle(Btn(kind: .danger)).transition(.item)
+                }
             }
             .fixedSize().frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(EDGE).animation(ease, value: store.trash.isEmpty)
+    }
+    /// The bar's buttons are equally wide in every language: each has room for the longer of the two.
+    private func barLabel(_ key: String) -> some View {
+        ZStack { Text(L("newDevice")).hidden(); Text(L("emptyTrash")).hidden(); Text(L(key)) }.accessibilityElement(children: .ignore).accessibilityLabel(L(key))
+    }
+    private func askEmpty() {
+        withAnimation(ease) {
+            ask = Ask(title: L("emptyAsk", store.trash.count), body: L("emptyAskBody"), button: L("emptyTrash")) { withAnimation(ease) { store.emptyTrash() } }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -161,7 +183,7 @@ struct RootView: View {
         case .versions:
             VersionsPage(back: back, ask: { a in withAnimation(ease) { ask = a } }) { withAnimation(ease) { showJob = true } }
         case .trash:
-            TrashPage(back: back) { a in withAnimation(ease) { ask = a } }
+            TrashPage(back: back)
         }
     }
 
@@ -195,7 +217,7 @@ struct RootView: View {
                 }.transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 HStack(spacing: 10) {
-                Text(store.notice).contentTransition(.opacity).foregroundStyle(store.noticeBad ? C.danger : C.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                if let a = ai.act { AIBadge(a: a).layoutPriority(1).transition(.item) } else { Text(store.notice).contentTransition(.opacity).foregroundStyle(store.noticeBad ? C.danger : C.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
                 Spacer(minLength: 12)
                 if store.jobRunning && !showJob {
                     Button { withAnimation(ease) { showJob = true } } label: {
@@ -214,8 +236,8 @@ struct RootView: View {
             }
         }
         .font(.system(size: 12)).buttonStyle(Btn(height: 26))
-        .padding(.leading, 20).padding(.trailing, 10).frame(height: 40).clipped()
-        .animation(ease, value: store.notice).animation(ease, value: on.count).animation(ease, value: store.jobRunning).animation(ease, value: updater.available?.version)
+        .padding(.leading, EDGE).padding(.trailing, 10).frame(height: 46).clipped()   // 10 around its buttons
+        .animation(ease, value: store.notice).animation(ease, value: ai.act?.id).animation(ease, value: ai.act?.state).animation(ease, value: on.count).animation(ease, value: store.jobRunning).animation(ease, value: updater.available?.version)
     }
 
     // MARK: What opens on top
@@ -307,7 +329,7 @@ struct HomePage: View {
                             ForEach(Array(shown.enumerated()), id: \.element.id) { n, i in
                                 Tile(i: i, on: mark(i), anyOn: !checked.isEmpty, open: { open(i) }, trash: { trash([i]) }).rise(n).transition(.item)
                             }
-                        }.padding(.horizontal, 20).padding(.bottom, 24).padding(.top, 2)
+                        }.padding(.horizontal, EDGE).padding(.bottom, 24).padding(.top, 2)
                     } else {
                         Card {
                             ForEach(Array(shown.enumerated()), id: \.element.id) { n, i in
@@ -316,7 +338,7 @@ struct HomePage: View {
                                     Line(i: i, on: mark(i), open: { open(i) }, trash: { trash([i]) })
                                 }.rise(n).transition(.opacity)
                             }
-                        }.padding(.horizontal, 20).padding(.bottom, 24).padding(.top, 2)
+                        }.padding(.horizontal, EDGE).padding(.bottom, 24).padding(.top, 2)
                     }
                 }.transition(.opacity)
             }
@@ -466,13 +488,13 @@ struct PageHead<V: View>: View {
             BackButton(go: back)
             Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1)
             Spacer(); right
-        }.padding(.leading, 14).padding(.trailing, 20).frame(height: 44)
+        }.padding(.horizontal, EDGE).frame(height: 44)
     }
 }
 struct BackButton: View {
     let go: () -> Void
     var body: some View {
-        Button(action: go) { Image(systemName: "chevron.left") }.buttonStyle(IconBtn(filled: true)).help(L("back")).accessibilityLabel(L("back"))
+        Button(action: go) { Image(systemName: "chevron.backward") }.buttonStyle(IconBtn(filled: true)).help(L("back")).accessibilityLabel(L("back"))
             .keyboardShortcut(.cancelAction)
     }
 }
@@ -504,13 +526,13 @@ struct DetailPage: View {
                     Text(inst.displayName).font(.system(size: 24, weight: .bold)).lineLimit(1)
                     HStack(spacing: 6) {
                         Dot(on: inst.running)
-                        Text("\(L(inst.running ? "stRunning" : "stOff")) · \(inst.androidLabel) · \(inst.typeLabel)\(inst.diskBytes.map { " · \(bytes($0)) \(L("disk"))" } ?? "")")
+                        Text((currentLang.rtl ? "\u{202B}" : "") + "\(L(inst.running ? "stRunning" : "stOff")) · \(inst.androidLabel) · \(inst.typeLabel)\(inst.diskBytes.map { " · \(bytes($0)) \(L("disk"))" } ?? "")")
                     }.foregroundStyle(C.muted).lineLimit(1)
                 }
                 Spacer()
                 MoreMenu(i: inst, size: H, trash: trash)
                 PowerButton(i: inst, primary: true)
-            }.padding(.horizontal, 14).padding(.trailing, 6).padding(.top, 8).padding(.bottom, 16)
+            }.padding(.horizontal, EDGE).padding(.top, 8).padding(.bottom, 16)
 
             HStack(alignment: .top, spacing: 14) {
                 ScrollView {
@@ -534,9 +556,9 @@ struct DetailPage: View {
                                 Button(L("start")) { store.coldStart(inst) }.buttonStyle(Btn(width: 112)).disabled(inst.running)
                             }
                         }
-                    }.padding(.leading, 20).padding(.bottom, 20)
+                    }.padding(.leading, EDGE).padding(.bottom, 20)
                 }
-                form.frame(width: 300).padding(.trailing, 14).padding(.bottom, 14)
+                form.frame(width: 300).padding(.trailing, EDGE).padding(.bottom, 14)
             }
         }
         .modifier(DropAPK(i: inst))
@@ -656,9 +678,9 @@ struct NewPage: View {
                                 }.stop(r)
                             }
                         }.glider(screen, over: true) { outline }
-                    }.padding(.leading, 20).padding(.top, 8).padding(.bottom, 20)
+                    }.padding(.leading, EDGE).padding(.top, 8).padding(.bottom, 20)
                 }
-                form.frame(width: 300).padding(.trailing, 14).padding(.vertical, 8).padding(.bottom, 6)
+                form.frame(width: 300).padding(.trailing, EDGE).padding(.vertical, 8).padding(.bottom, 6)
             }
         }
     }
@@ -832,20 +854,20 @@ struct VersionsPage: View {
             PageHead(title: L("versions"), back: back) {
                 if !sizes.isEmpty { Text("\(bytes(sizes.values.reduce(0, +))) \(L("disk"))").foregroundStyle(C.muted).monospacedDigit() }
             }
-            Text(L("versionsNote")).foregroundStyle(C.muted).padding(.horizontal, 20).padding(.vertical, 8)
+            Text(L("versionsNote")).foregroundStyle(C.muted).padding(.horizontal, EDGE).padding(.vertical, 8)
             ScrollView {
                 if !store.systems.isEmpty {
                     Card {
                         ForEach(Array(store.systems.enumerated()), id: \.element.id) { n, s in
                             VStack(spacing: 0) { if n > 0 { RowLine() }; systemLine(s) }.rise(n).transition(.opacity)
                         }
-                    }.padding(.horizontal, 20).padding(.bottom, 14).transition(.opacity)
+                    }.padding(.horizontal, EDGE).padding(.bottom, 14).transition(.opacity)
                 }
                 Card {
                     ForEach(Array(items.enumerated()), id: \.element.id) { n, it in
                         VStack(spacing: 0) { if n > 0 { RowLine() }; line(it) }.rise(n + store.systems.count)
                     }
-                }.padding(.horizontal, 20).padding(.bottom, 24)
+                }.padding(.horizontal, EDGE).padding(.bottom, 24)
             }
         }
         .animation(ease, value: store.systems.map(\.id)).animation(ease, value: sizes)
@@ -886,7 +908,7 @@ struct VersionsPage: View {
                     .buttonStyle(IconBtn(danger: true)).disabled(n > 0).help(n > 0 ? L("inUse") : L("delete")).accessibilityLabel(L("delete"))
             } else {
                 Button(L("download")) { Task { await store.download(version: it.v, kind: it.k) }; started() }
-                    .buttonStyle(Btn(width: 112)).disabled(store.jobRunning)
+                    .buttonStyle(Btn(width: 130)).disabled(store.jobRunning)
             }
         }.padding(.horizontal, 12).frame(height: 60)
     }
@@ -907,19 +929,13 @@ struct VersionsPage: View {
 
 struct TrashPage: View {
     @EnvironmentObject var store: InstanceStore
-    let back: () -> Void, ask: (Ask) -> Void
+    let back: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHead(title: L("trash"), back: back) {
-                if !store.trash.isEmpty {
-                    Button(L("emptyTrash")) {
-                        ask(Ask(title: L("emptyAsk", store.trash.count), body: L("emptyAskBody"), button: L("emptyTrash")) { withAnimation(ease) { store.emptyTrash() } })
-                    }.buttonStyle(Btn(kind: .danger)).transition(.item)
-                }
-            }
+            PageHead(title: L("trash"), back: back) {}
             if store.trash.isEmpty { Empty(icon: "trash", title: L("trashEmpty"), text: L("trashEmptyBody")) {}.rise(0).transition(.opacity) }
             else {
-                Text(L("trashNote")).foregroundStyle(C.muted).padding(.horizontal, 20).padding(.vertical, 8)
+                Text(L("trashNote")).foregroundStyle(C.muted).padding(.horizontal, EDGE).padding(.vertical, 8)
                 ScrollView {
                     Card {
                         ForEach(Array(store.trash.enumerated()), id: \.element.id) { n, t in
@@ -931,11 +947,11 @@ struct TrashPage: View {
                                     Text("Android \(versionName(t.api)) · \(L("deletedOn", day(t.date)))").font(.system(size: 12)).foregroundStyle(C.muted)
                                 }
                                 Spacer()
-                                Button(L("restore")) { withAnimation(ease) { store.restore(t) } }.buttonStyle(Btn(width: 112))
+                                Button(L("restore")) { withAnimation(ease) { store.restore(t) } }.buttonStyle(Btn(width: 130))
                             }.padding(.leading, 18).padding(.trailing, 12).frame(height: 60)
                             }.rise(n).transition(.opacity)
                         }
-                    }.padding(.horizontal, 20).padding(.bottom, 24)
+                    }.padding(.horizontal, EDGE).padding(.bottom, 24)
                 }
             }
         }
@@ -963,6 +979,8 @@ struct SettingsView: View {
                 row(L("theme")) { Pick(items: Look.allCases.map { ($0, L($0.rawValue)) }, value: Binding(get: { prefs.look }, set: { Motion.fadeWindow(); prefs.look = $0 }), bg: C.panel3).frame(width: 180) }
                 RowLine()
                 row(L("language")) { Pick(items: Lang.allCases.map { ($0, $0.title) }, value: Binding(get: { prefs.lang }, set: { Motion.fadeWindow(); prefs.lang = $0 }), bg: C.panel3).frame(width: 180) }
+                RowLine()
+                row(L("aiRow"), L("aiSub")) { AIConnect() }
                 RowLine()
                 row(L("storage"), avdRootURL.path.replacingOccurrences(of: homeURL.path, with: "~")) {
                     Button(L("open")) { NSWorkspace.shared.open(avdRootURL) }.buttonStyle(Btn(width: 180))
