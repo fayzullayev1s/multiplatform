@@ -1,6 +1,6 @@
 # Third-party components
 
-MultiPlatform itself is released under the GNU GPL v3.0 (see [LICENSE](LICENSE)).
+MultiProid itself is released under the GNU GPL v3.0 (see [LICENSE](LICENSE)).
 
 ## Shipped inside the app
 
@@ -13,8 +13,8 @@ The unmodified rootAVD sources are in [`rootAVD-src/`](rootAVD-src), with their 
 
 ## Downloaded on your Mac, not shipped
 
-MultiPlatform downloads these from their publishers the first time it needs them. They are not part of
-the MultiPlatform download and keep their own licences:
+MultiProid downloads these from their publishers the first time it needs them. They are not part of
+the MultiProid download and keep their own licences:
 
 | Component | From | Licence |
 |---|---|---|
@@ -23,4 +23,4 @@ the MultiPlatform download and keep their own licences:
 | LineageOS system images, unofficial GSI builds (only when you choose LineageOS) | SourceForge project `andyyan-gsi`, checked by SHA-256 | Open source (Apache-2.0, GPL and others); the builds with Google Play also hold Google's own apps |
 | Eclipse Temurin 17 Java runtime (only if your Mac has no Java 17+) | Eclipse Adoptium (`api.adoptium.net`) | GPL-2.0 with Classpath Exception |
 
-Android is a trademark of Google LLC. MultiPlatform is not affiliated with or endorsed by Google, MEmu or NewBit.
+Android is a trademark of Google LLC. MultiProid is not affiliated with or endorsed by Google, MEmu or NewBit.

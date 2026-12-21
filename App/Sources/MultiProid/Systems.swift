@@ -5,7 +5,7 @@ import CryptoKit
 //
 // They come as a GSI, a generic system partition that runs on any standard Android base.
 // Google's emulator image is such a base: it keeps its kernel and drivers, and only the
-// "system" partition inside its "super" partition is replaced. MultiPlatform does that on a
+// "system" partition inside its "super" partition is replaced. MultiProid does that on a
 // copy, so Google's own image is never changed.
 
 /// A system the app downloads by itself, from the people who build it. Each one was
@@ -27,8 +27,8 @@ struct SystemBuild: Identifiable, Hashable, Codable {
 private let lists = ["systems", "makers"]
 func bundledBuilds() -> [SystemBuild] { lists.flatMap(bundledList) }
 private func bundledList(_ name: String) -> [SystemBuild] {
-    // MULTIPLATFORM_MAKERS: files still to be tested, for the self-test.
-    let own = name == "makers" ? ProcessInfo.processInfo.environment["MULTIPLATFORM_MAKERS"].map { URL(fileURLWithPath: $0) } : nil
+    // MULTIPROID_MAKERS: files still to be tested, for the self-test.
+    let own = name == "makers" ? ProcessInfo.processInfo.environment["MULTIPROID_MAKERS"].map { URL(fileURLWithPath: $0) } : nil
     return (own ?? Bundle.main.url(forResource: name, withExtension: "json")).flatMap { try? Data(contentsOf: $0) }
         .flatMap { try? JSONDecoder().decode([SystemBuild].self, from: $0) } ?? []
 }
@@ -38,7 +38,7 @@ func latestBuilds() async -> [SystemBuild] {
     return all
 }
 private func latestList(_ name: String) async -> [SystemBuild] {
-    if name == "makers", ProcessInfo.processInfo.environment["MULTIPLATFORM_MAKERS"] != nil { return bundledList(name) }
+    if name == "makers", ProcessInfo.processInfo.environment["MULTIPROID_MAKERS"] != nil { return bundledList(name) }
     // By the repository's number: it stays the same when the repository or its owner is renamed.
     var q = URLRequest(url: URL(string: "https://api.github.com/repositories/1348913020/contents/\(name).json")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
     q.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
@@ -82,14 +82,14 @@ struct InstalledSystem: Identifiable, Hashable, Codable {
     var family: String
     var starts: Bool?       // nil until it was started once
     var dir: URL { systemsURL.appendingPathComponent(id) }
-    func save(in folder: URL) throws { try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("multiplatform.json"), options: .atomic) }
+    func save(in folder: URL) throws { try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("multiproid.json"), options: .atomic) }
 }
 
 let systemsURL = supportURL.appendingPathComponent("Systems")
-func systemFlagURL(_ avdDir: URL) -> URL { avdDir.appendingPathComponent("multiplatform-system") }
+func systemFlagURL(_ avdDir: URL) -> URL { avdDir.appendingPathComponent("multiproid-system") }
 func systemID(_ avdDir: URL) -> String? {
     // The second name is the one version 1.1.0 wrote.
-    [systemFlagURL(avdDir), avdDir.appendingPathComponent("multip-latform-system")].lazy.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.first
+    [systemFlagURL(avdDir), avdDir.appendingPathComponent("multiplatform-system"), avdDir.appendingPathComponent("multip-latform-system")].lazy.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.first
 }
 
 /// Google's open-source image ("default", no Google apps) is the base: its kernel and
@@ -101,7 +101,7 @@ func baseDir(_ api: Int) -> URL { sdkURL.appendingPathComponent("system-images/\
 func installedSystems() -> [InstalledSystem] {
     ((try? FileManager.default.contentsOfDirectory(at: systemsURL, includingPropertiesForKeys: nil)) ?? []).compactMap { dir in
         // The second name is the one version 1.1.0 wrote.
-        ["multiplatform.json", "multip-latform.json"].lazy.compactMap { try? Data(contentsOf: dir.appendingPathComponent($0)) }.first
+        ["multiproid.json", "multiplatform.json", "multip-latform.json"].lazy.compactMap { try? Data(contentsOf: dir.appendingPathComponent($0)) }.first
             .flatMap { try? JSONDecoder().decode(InstalledSystem.self, from: $0) }
     }.sorted { ($0.name, $0.api) < ($1.name, $1.api) }
 }
@@ -293,7 +293,7 @@ enum SystemImage {
     ///   (Nothing OS 14, OxygenOS 13): init, libfs_mgr.so and libfs_mgr_binder.so become Google's, which belong together.
     private static func fitFiles(_ image: URL, system at: Int, base: URL?) {
         guard let tool = debugfs, isExt4(image, at: at) else { return }
-        let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("multiplatform-\(UUID().uuidString)")
+        let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("multiproid-\(UUID().uuidString)")
         guard (try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)) != nil else { return }
         defer { try? fm.removeItem(at: tmp) }
         let mine = "\(image.path)?offset=\(at)"
@@ -333,11 +333,11 @@ enum SystemImage {
         // otherwise miss because it parses them before the bind.
         if ask("stat /system_ext").contains("Type: symlink"),
            ["/system/system_ext/framework/mediatek-telephony-base.jar", "/system/system_ext/framework/unisoc-framework.jar", "/system/system_ext/app/mediatek-res/mediatek-res.apk"].contains(where: exists) {
-            let rc = tmp.appendingPathComponent("multiplatform.rc")
+            let rc = tmp.appendingPathComponent("multiproid.rc")
             try? "import /system/system_ext/etc/init\non early-init\n    mount none /system/system_ext /system_ext bind\n".write(to: rc, atomically: true, encoding: .utf8)
             let label = labelFile("u:object_r:system_file:s0")
             commands += ["rm /system_ext", "mkdir /system_ext", "ea_set -f \(label) /system_ext security.selinux",
-                         "write \(rc.path) /system/etc/init/multiplatform.rc", "ea_set -f \(label) /system/etc/init/multiplatform.rc security.selinux"]
+                         "write \(rc.path) /system/etc/init/multiproid.rc", "ea_set -f \(label) /system/etc/init/multiproid.rc security.selinux"]
         }
         for v in 28...37 {
             let apex = "/system/apex/com.android.vndk.v\(v).apex", info = ask("stat \(apex)")
@@ -559,7 +559,7 @@ enum SystemImage {
         // vndk apex. A maker's copy may differ from the one the base's wpa_supplicant was built with (MIUI 13: SIGABRT in
         // ISupplicantStaIface_onTransact, so no Wi-Fi at all). Google's copy is put into the image and mounted over the apex's file
         // as soon as apexd has activated the apexes.
-        if let google, let gat = systemOffset(of: google), isExt4(google, at: gat), !exists("/system/etc/multiplatform-supplicant.rc") {
+        if let google, let gat = systemOffset(of: google), isExt4(google, at: gat), !exists("/system/etc/multiproid-supplicant.rc") {
             func vndkSupplicants(_ path: String, _ tag: String) -> (name: String, libs: [String: Data])? {
                 let listing = run(tool, ["-R", "ls /system/apex", path]).split(whereSeparator: { " \n\t".contains($0) }).map(String.init)
                 guard let file = listing.first(where: { $0.hasPrefix("com.android.vndk.") && $0.hasSuffix(".apex") && $0.contains("current") }) else { return nil }
@@ -584,16 +584,16 @@ enum SystemImage {
                 let different = ours.libs.filter { theirsApex.libs[$0.key] != nil && theirsApex.libs[$0.key] != $0.value }.keys.sorted()
                 if !different.isEmpty {
                     let label = labelFile("u:object_r:system_file:s0")
-                    let rc = tmp.appendingPathComponent("multiplatform-supplicant.rc")
+                    let rc = tmp.appendingPathComponent("multiproid-supplicant.rc")
                     var text = "on property:apexd.status=ready\n"
-                    commands += ["mkdir /system/etc/multiplatform-lib", "ea_set -f \(label) /system/etc/multiplatform-lib security.selinux"]
+                    commands += ["mkdir /system/etc/multiproid-lib", "ea_set -f \(label) /system/etc/multiproid-lib security.selinux"]
                     for lib in different {
                         let file = tmp.appendingPathComponent("google-\(lib)"); try? theirsApex.libs[lib]?.write(to: file)
-                        commands += ["write \(file.path) /system/etc/multiplatform-lib/\(lib)", "ea_set -f \(label) /system/etc/multiplatform-lib/\(lib) security.selinux"]
-                        text += "    mount none /system/etc/multiplatform-lib/\(lib) /apex/\(ours.name)/lib64/\(lib) bind\n"
+                        commands += ["write \(file.path) /system/etc/multiproid-lib/\(lib)", "ea_set -f \(label) /system/etc/multiproid-lib/\(lib) security.selinux"]
+                        text += "    mount none /system/etc/multiproid-lib/\(lib) /apex/\(ours.name)/lib64/\(lib) bind\n"
                     }
                     try? text.write(to: rc, atomically: true, encoding: .utf8)
-                    commands += ["write \(rc.path) /system/etc/init/multiplatform-supplicant.rc", "ea_set -f \(label) /system/etc/init/multiplatform-supplicant.rc security.selinux"]
+                    commands += ["write \(rc.path) /system/etc/init/multiproid-supplicant.rc", "ea_set -f \(label) /system/etc/init/multiproid-supplicant.rc security.selinux"]
                 }
             }
         }
@@ -846,11 +846,11 @@ enum SystemImage {
         }
         // Xiaomi's and vivo's systems stop adbd a little after the boot is done (init.svc.adbd=stopped about 2 s after sys.boot_completed), and the
         // app talks to the device only through adb. A start file of our own starts it again whenever it has stopped after the boot.
-        if !exists("/system/etc/init/multiplatform-adb.rc") {
-            let rc = tmp.appendingPathComponent("multiplatform-adb.rc")
+        if !exists("/system/etc/init/multiproid-adb.rc") {
+            let rc = tmp.appendingPathComponent("multiproid-adb.rc")
             try? "on property:init.svc.adbd=stopped && property:sys.boot_completed=1\n    start adbd\n".write(to: rc, atomically: true, encoding: .utf8)
             let label = labelFile("u:object_r:system_file:s0")
-            commands += ["write \(rc.path) /system/etc/init/multiplatform-adb.rc", "ea_set -f \(label) /system/etc/init/multiplatform-adb.rc security.selinux"]
+            commands += ["write \(rc.path) /system/etc/init/multiproid-adb.rc", "ea_set -f \(label) /system/etc/init/multiproid-adb.rc security.selinux"]
         }
         // OxygenOS 12 / Nothing OS 12: their libmedia builds a Qualcomm media profile path from the board's name and opens it
         // without looking whether it is there (CHECK(fopen) aborts zygote and mediaserver in a loop). The property that Android
@@ -866,17 +866,17 @@ enum SystemImage {
         // OPlus' mediaserverwrapper starts the 32-bit mediaserver (Exec format error here, exit 255 in a loop) unless this is set.
         if exists("/system/bin/mediaserverwrapper"), exists("/system/bin/mediaserver64") { mediaLines.append("setprop ro.mediaserver.64b.enable true") }
         if !mediaLines.isEmpty {
-            let rc = tmp.appendingPathComponent("multiplatform-media.rc")
+            let rc = tmp.appendingPathComponent("multiproid-media.rc")
             try? ("on early-init\n" + mediaLines.map { "    \($0)\n" }.joined()).write(to: rc, atomically: true, encoding: .utf8)
             let label = labelFile("u:object_r:system_file:s0")
-            commands += ["write \(rc.path) /system/etc/init/multiplatform-media.rc", "ea_set -f \(label) /system/etc/init/multiplatform-media.rc security.selinux"]
+            commands += ["write \(rc.path) /system/etc/init/multiproid-media.rc", "ea_set -f \(label) /system/etc/init/multiproid-media.rc security.selinux"]
         }
-        // Testing (MULTIPLATFORM_CRASHLOG): the crash log goes to the kernel log as well, for systems that die before adb is up.
-        if ProcessInfo.processInfo.environment["MULTIPLATFORM_CRASHLOG"] != nil {
-            let rc = tmp.appendingPathComponent("multiplatform-crashlog.rc")
+        // Testing (MULTIPROID_CRASHLOG): the crash log goes to the kernel log as well, for systems that die before adb is up.
+        if ProcessInfo.processInfo.environment["MULTIPROID_CRASHLOG"] != nil {
+            let rc = tmp.appendingPathComponent("multiproid-crashlog.rc")
             try? "on early-init\n    write /proc/sys/kernel/printk_devkmsg on\n\nservice mp_crashlog /system/bin/sh -c \"/system/bin/logcat -b crash -b system -b main *:E > /dev/kmsg\"\n    class core\n    user root\n    group root log\n    seclabel u:r:shell:s0\n".write(to: rc, atomically: true, encoding: .utf8)
             let label = labelFile("u:object_r:system_file:s0")
-            commands += ["write \(rc.path) /system/etc/init/multiplatform-crashlog.rc", "ea_set -f \(label) /system/etc/init/multiplatform-crashlog.rc security.selinux"]
+            commands += ["write \(rc.path) /system/etc/init/multiproid-crashlog.rc", "ea_set -f \(label) /system/etc/init/multiproid-crashlog.rc security.selinux"]
         }
         guard !commands.isEmpty else { return }
         let script = tmp.appendingPathComponent("script")
@@ -929,14 +929,14 @@ enum SystemImage {
             texts.append((room, "    start adbd".padding(toLength: room.count, withPad: " ", startingAt: 0)))
             texts.append(("\nro.adb.secure=1\n", "\nro.adb.secure=0\n"))
             texts.append(("\npersist.sys.usb.config=mtp\n", "\npersist.sys.usb.confix=mtp\n"))      // Samsung: would turn the base's "adb,mtp" into "mtp"
-            if ProcessInfo.processInfo.environment["MULTIPLATFORM_DEBUGGABLE"] != nil { texts.append(("\nro.debuggable=0\n", "\nro.debuggable=1\n")) }
+            if ProcessInfo.processInfo.environment["MULTIPROID_DEBUGGABLE"] != nil { texts.append(("\nro.debuggable=0\n", "\nro.debuggable=1\n")) }
             for label in try unknownPropertyLabels(f) where label.count >= "default_prop".count {
                 let old = "u:object_r:\(label):s0"
                 texts.append((old, "u:object_r:default_prop:s0".padding(toLength: old.count, withPad: " ", startingAt: 0)))
             }
             try letDomainsPass(f, from: at0)
             // Their start script silences the kernel log, which the self-test needs.
-            if ProcessInfo.processInfo.environment["MULTIPLATFORM_KERNEL"] != nil { texts.append(("\ndmesg -n 1\n", "\ndmesg -n 8\n")) }
+            if ProcessInfo.processInfo.environment["MULTIPROID_KERNEL"] != nil { texts.append(("\ndmesg -n 1\n", "\ndmesg -n 8\n")) }
             // init: security_setenforce(1) becomes (0), the same patch MysticGSI makes (Android 17's init has the second form).
             bytes.append((hexData("1F0400710001005420008052"), hexData("1F0400710001005400008052")))
             bytes.append((hexData("BF060071E8079F1A0801164A08010037E003162A"), hexData("BF060071E8079F1A0801164A1F2003D500008052")))

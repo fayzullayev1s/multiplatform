@@ -190,7 +190,7 @@ func runNewRootSelfTest(api: Int) async -> Int32 {
     return failures == 0 ? 0 : 1
 }
 
-/// `MultiPlatform --selftest-root <api>`: creates a device of type "Root" through the real New flow, starts it twice, and asks for what
+/// `MultiProid --selftest-root <api>`: creates a device of type "Root" through the real New flow, starts it twice, and asks for what
 /// the type promises: `adb root`, and a file written to /system that is still there after the next start.
 @MainActor
 func runRootSelfTest(api: Int) async -> Int32 {
@@ -222,9 +222,9 @@ func runRootSelfTest(api: Int) async -> Int32 {
         if start == 1 {
             let remount = await adb(["-s", serial, "remount"])
             print("      remount: \(remount.replacingOccurrences(of: "\n", with: " / ").prefix(300))")
-            _ = await adb(["-s", serial, "shell", "echo works > /system/etc/multiplatform-root-test; sync"])
+            _ = await adb(["-s", serial, "shell", "echo works > /system/etc/multiproid-root-test; sync"])
         }
-        let read = await adb(["-s", serial, "shell", "cat /system/etc/multiplatform-root-test 2>&1"])
+        let read = await adb(["-s", serial, "shell", "cat /system/etc/multiproid-root-test 2>&1"])
         check(read == "works", start == 1 ? "a file can be written to /system (\(read.prefix(80)))" : "the file is still there after the next start (\(read.prefix(80)))")
         store.refreshRunning(); try? await Task.sleep(for: .seconds(1))
         if let on = store.instances.first(where: { $0.id == d.id }) { store.stop(on) }
@@ -236,13 +236,13 @@ func runRootSelfTest(api: Int) async -> Int32 {
     return failures == 0 ? 0 : 1
 }
 
-/// `MultiPlatform --selftest-tools <source-avd-id> <file.apk> <package>`: clone, Trash and
+/// `MultiProid --selftest-tools <source-avd-id> <file.apk> <package>`: clone, Trash and
 /// restore, phone screen, start, install an app, screenshot, stop, Trash, empty.
-/// Run it with MULTIPLATFORM_SUPPORT pointing at an empty folder, so "empty the Trash"
+/// Run it with MULTIPROID_SUPPORT pointing at an empty folder, so "empty the Trash"
 /// can only ever touch the test's own device.
 @MainActor
 func runToolsSelfTest(source: String, apk: String, package: String) async -> Int32 {
-    guard ProcessInfo.processInfo.environment["MULTIPLATFORM_SUPPORT"] != nil else { print("set MULTIPLATFORM_SUPPORT first"); return 2 }
+    guard ProcessInfo.processInfo.environment["MULTIPROID_SUPPORT"] != nil else { print("set MULTIPROID_SUPPORT first"); return 2 }
     let store = InstanceStore()
     var failures = 0
     func check(_ ok: Bool, _ what: String) { print("\(ok ? "PASS" : "FAIL")  \(what)"); fflush(stdout); if !ok { failures += 1 } }
@@ -300,7 +300,7 @@ func runToolsSelfTest(source: String, apk: String, package: String) async -> Int
 
 /// `--selftest-system <build id>`: the New page's own path for a system of the list, then
 /// a start, a check of what runs inside, and the removal of the test device.
-/// Set MULTIPLATFORM_SUPPORT to a scratch folder to keep the system out of the real one.
+/// Set MULTIPROID_SUPPORT to a scratch folder to keep the system out of the real one.
 @MainActor
 func runSystemSelfTest(id: String, file: InstanceStore.SystemSource? = nil) async -> Int32 {
     let store = InstanceStore()
@@ -312,7 +312,7 @@ func runSystemSelfTest(id: String, file: InstanceStore.SystemSource? = nil) asyn
     let b = store.builds.first { $0.id == id }
     guard let source = file ?? b.map({ .build($0) }) else { print("no such build; have \(store.builds.map(\.id))"); return 2 }
     let before = Set(store.instances.map(\.id))
-    await store.create(system: source, name: ProcessInfo.processInfo.environment["MULTIPLATFORM_TEST_NAME"] ?? "System test", ram: 4096, cores: 4, resolution: resolutions[1])
+    await store.create(system: source, name: ProcessInfo.processInfo.environment["MULTIPROID_TEST_NAME"] ?? "System test", ram: 4096, cores: 4, resolution: resolutions[1])
     store.progress.forEach { print("   | \($0.prefix(160))") }
     check(!store.jobFailed, "downloaded and built")
     guard let dev = store.instances.first(where: { !before.contains($0.id) }) else { check(false, "device created"); return 1 }
@@ -344,7 +344,7 @@ func runSystemSelfTest(id: String, file: InstanceStore.SystemSource? = nil) asyn
                 let said = await adb(["-s", serial, "shell", ask]).split(whereSeparator: \.isNewline).joined(separator: " | ")
                 print("INFO  wifi: \(said)")
             }
-            if let hold = ProcessInfo.processInfo.environment["MULTIPLATFORM_TEST_KEEP"] {      // debugging: the device stays until this file exists
+            if let hold = ProcessInfo.processInfo.environment["MULTIPROID_TEST_KEEP"] {      // debugging: the device stays until this file exists
                 print("KEEP  \(serial) until \(hold)"); fflush(stdout)
                 for _ in 0..<720 where !FileManager.default.fileExists(atPath: hold) { try? await Task.sleep(for: .seconds(5)) }
             }
@@ -357,7 +357,7 @@ func runSystemSelfTest(id: String, file: InstanceStore.SystemSource? = nil) asyn
             print("INFO  in front: \((await adb(["-s", serial, "shell", "dumpsys window | grep -m2 -E 'mCurrentFocus|mFocusedApp'"])).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " | "))")
             do { _ = await store.screenshot(store.instances.first { $0.id == dev.id } ?? dev, to: supportURL) }
             // Testing: whose permission dialogs this system shows (the maker's own or Google's).
-            if round == 2, let apk = ProcessInfo.processInfo.environment["MULTIPLATFORM_TEST_APK"] {
+            if round == 2, let apk = ProcessInfo.processInfo.environment["MULTIPROID_TEST_APK"] {
                 // Some makers (ColorOS) ask on the screen before an app from the computer goes in; its "Install" button gets pressed.
                 final class Box: @unchecked Sendable { var text: String? }
                 let box = Box()
@@ -380,13 +380,14 @@ func runSystemSelfTest(id: String, file: InstanceStore.SystemSource? = nil) asyn
                     _ = await adb(["-s", serial, "shell", "input", "tap", "\(point.0)", "\(point.1)"])
                 }
                 _ = await job.value
-                print("INFO  test app: \((box.text ?? "").split(whereSeparator: \.isNewline).last ?? "") | \((await adb(["-s", serial, "shell", "pm list packages uz.multiplatform.permtest"])).trimmingCharacters(in: .whitespacesAndNewlines))")
+                print("INFO  test app: \((box.text ?? "").split(whereSeparator: \.isNewline).last ?? "") | \((await adb(["-s", serial, "shell", "pm list packages permtest"])).trimmingCharacters(in: .whitespacesAndNewlines))")
                 // a lock screen would hide the dialog
                 _ = await adb(["-s", serial, "shell", "locksettings set-disabled true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; input keyevent 82"])
                 try? await Task.sleep(for: .seconds(2))
+                let pkg = (await adb(["-s", serial, "shell", "pm list packages permtest"])).split(whereSeparator: \.isNewline).first?.replacingOccurrences(of: "package:", with: "").trimmingCharacters(in: .whitespaces) ?? ""
                 for ask in ["camera", "location"] {
                     if ask != "camera" { for _ in 0..<2 { _ = await adb(["-s", serial, "shell", "input", "keyevent", "KEYCODE_BACK"]); try? await Task.sleep(for: .seconds(1)) } }     // the last dialog goes away (deny)
-                    _ = await adb(["-s", serial, "shell", "am", "start", "-S", "-n", "uz.multiplatform.permtest/.Main", "--es", "ask", ask])
+                    _ = await adb(["-s", serial, "shell", "am", "start", "-S", "-n", "\(pkg)/.Main", "--es", "ask", ask])
                     try? await Task.sleep(for: .seconds(8))
                     print("INFO  \(ask) dialog: \((await adb(["-s", serial, "shell", "dumpsys window | grep -m1 mCurrentFocus"])).trimmingCharacters(in: .whitespacesAndNewlines))")
                     _ = await store.screenshot(store.instances.first { $0.id == dev.id } ?? dev, to: supportURL)

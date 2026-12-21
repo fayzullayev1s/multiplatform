@@ -127,7 +127,7 @@ struct RootView: View {
 
     private var bar: some View {
         HStack(spacing: 14) {
-            Text("MultiPlatform").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+            Text("MultiProid").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(C.muted)
                 TextField("", text: $query, prompt: Text(L("search")).foregroundStyle(C.muted)).textFieldStyle(.plain).focused($searching)
@@ -396,7 +396,7 @@ struct MoreMenu: View {
              DropItem(label: L("clone"), icon: "plus.square.on.square", off: i.running) { Task { await store.clone(i, count: 1) } },
              DropItem(line: true),
              DropItem(label: L("openFolder"), icon: "folder") { NSWorkspace.shared.activateFileViewerSelecting([i.dir]) },
-             DropItem(label: L("openLog"), icon: "doc.text") { NSWorkspace.shared.open(logsURL.appendingPathComponent("MultiPlatform-\(i.id).log")) },
+             DropItem(label: L("openLog"), icon: "doc.text") { NSWorkspace.shared.open(logsURL.appendingPathComponent("MultiProid-\(i.id).log")) },
              DropItem(line: true),
              DropItem(label: L("toTrash"), icon: "trash", danger: true, off: i.running, run: trash)].compactMap { $0 }
         }) { _ in Image(systemName: "ellipsis") }

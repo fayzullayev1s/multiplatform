@@ -152,7 +152,7 @@ final class InstanceStore: ObservableObject {
             guard systems.contains(where: { $0.id == sys.id }) else { say(L("mNoSystem", sys.name), bad: true); return false }
             // The system partition is not Google's, so Google's access rules do not fit it.
             args += ["-sysdir", sys.dir.path, "-selinux", "permissive"]
-            if ProcessInfo.processInfo.environment["MULTIPLATFORM_KERNEL"] != nil { args.append("-show-kernel") }      // for the self-test
+            if ProcessInfo.processInfo.environment["MULTIPROID_KERNEL"] != nil { args.append("-show-kernel") }      // for the self-test
         }
         switch inst.kind {
         case .root:
@@ -183,7 +183,7 @@ final class InstanceStore: ObservableObject {
             }
         }
 
-        let log = logsURL.appendingPathComponent("MultiPlatform-\(inst.id).log")
+        let log = logsURL.appendingPathComponent("MultiProid-\(inst.id).log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: log) else { say(L("mStartFail", inst.displayName), bad: true); return false }
         let p = Process()
@@ -503,7 +503,7 @@ final class InstanceStore: ObservableObject {
 
     /// For the self-test only: what a system that did not start says about itself.
     private func keepLogcat(_ id: String) async {
-        guard ProcessInfo.processInfo.environment["MULTIPLATFORM_KERNEL"] != nil else { return }
+        guard ProcessInfo.processInfo.environment["MULTIPROID_KERNEL"] != nil else { return }
         for s in await runTool(adbURL(), ["devices"]).output.split(whereSeparator: \.isNewline).filter({ $0.hasSuffix("\tdevice") }).map({ String($0.split(separator: "\t")[0]) }) {
             guard await runTool(adbURL(), ["-s", s, "emu", "avd", "name"], timeout: 15).output.hasPrefix(id) else { continue }
             let t = await runTool(adbURL(), ["-s", s, "shell", "logcat", "-d", "-b", "main,system,crash", "-t", "8000"], timeout: 60).output
@@ -689,9 +689,9 @@ final class InstanceStore: ObservableObject {
             return await said.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        /// For the self-test (MULTIPLATFORM_SNAP): what the screen shows at this step.
+        /// For the self-test (MULTIPROID_SNAP): what the screen shows at this step.
         func snap(_ step: String) async {
-            guard ProcessInfo.processInfo.environment["MULTIPLATFORM_SNAP"] != nil else { return }
+            guard ProcessInfo.processInfo.environment["MULTIPROID_SNAP"] != nil else { return }
             _ = await runTool(adbURL(), ["-s", serial, "shell", "screencap -p /sdcard/s.png; uiautomator dump /sdcard/s.xml"], timeout: 30)
             for e in ["png", "xml"] { _ = await runTool(adbURL(), ["-s", serial, "pull", "/sdcard/s.\(e)", supportURL.appendingPathComponent("root-\(api)-\(step).\(e)").path], timeout: 30) }
         }

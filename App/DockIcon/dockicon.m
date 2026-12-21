@@ -1,6 +1,6 @@
-// Loaded by Google's emulator when MultiPlatform starts a device (DYLD_INSERT_LIBRARIES,
+// Loaded by Google's emulator when MultiProid starts a device (DYLD_INSERT_LIBRARIES,
 // which the emulator's own entitlements allow). It does one thing: the Dock shows the
-// picture in MULTIPLATFORM_ICON instead of the emulator's. No Google file is changed.
+// picture in MULTIPROID_ICON instead of the emulator's. No Google file is changed.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 
@@ -12,7 +12,7 @@ static void keepIcon(id app, SEL cmd, NSImage *ignored) { setIcon(app, cmd, icon
 
 __attribute__((constructor)) static void start(void) {
     if (strncmp(getprogname(), "qemu-system-", 12) != 0) return;   // the launcher passes through here first
-    const char *path = getenv("MULTIPLATFORM_ICON");
+    const char *path = getenv("MULTIPROID_ICON");
     unsetenv("DYLD_INSERT_LIBRARIES");                             // the emulator's helpers do not need this
     if (!path) return;
     @autoreleasepool {

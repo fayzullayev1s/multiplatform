@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "MultiPlatform",
+    name: "MultiProid",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "MultiPlatform", path: "Sources/MultiPlatform")
+        .executableTarget(name: "MultiProid", path: "Sources/MultiProid")
     ]
 )

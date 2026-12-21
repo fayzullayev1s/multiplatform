@@ -1,4 +1,4 @@
-"""Draws the MultiPlatform icon (three stacked phones = several emulators) -> icon.png, AppIcon.icns."""
+"""Draws the MultiProid icon (three stacked phones = several emulators) -> icon.png, AppIcon.icns."""
 import os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFilter
 

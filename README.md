@@ -1,12 +1,11 @@
 <p align="center">
-  <img src="assets/icon.png" width="112" alt="MultiPlatform">
+  <img src="assets/icon.png" width="112" alt="MultiProid">
 </p>
 
-<h1 align="center">MultiPlatform</h1>
+<h1 align="center">MultiProid</h1>
 
 <p align="center">
   Run many Android phones side by side on your Mac: Android 9 to 15 with Google Play, with root, or both, and LineageOS up to Android 17.<br>
-  <sub>Called Multiemu in version 1.0.0 and MultiP-latform in 1.1.0.</sub><br>
   <a href="../../releases/latest"><b>Download the latest version</b></a>
 </p>
 
@@ -19,9 +18,9 @@
 
 ---
 
-## What is MultiPlatform?
+## What is MultiProid?
 
-MultiPlatform is a multi-instance manager for Google's official Android emulator. One window lists all your
+MultiProid is a multi-instance manager for Google's official Android emulator. One window lists all your
 virtual phones; you create, start, clone and root them with a click, the way MEmu's Multiple Instance Manager works,
 but on a Mac and with real Google system images.
 
@@ -32,7 +31,7 @@ but on a Mac and with real Google system images.
   - **Play Store + Root**: the same, rooted with Magisk (`su` works), set up automatically. Tested on every version, Android 9 to 15.
   - **Root**: Google's userdebug build with `adb root` and a writable `/system`.
 - **LineageOS**: Android 12 to 17 (19.1 to 24.0), downloaded and set up with one press. Versions 12 to 15 include Google Play; 16 and 17 do not.
-- **Makers' systems** (experimental): One UI, HyperOS, MIUI, OriginOS, MagicOS, ColorOS, XOS and others. The versions in the list are unofficial ports by other people, each started in the emulator first, and are downloaded from SourceForge with one press. You can also choose a system image (GSI) of your own. These files are their makers' property: MultiPlatform does not host them, and not every one starts.
+- **Makers' systems** (experimental): One UI, HyperOS, MIUI, OriginOS, MagicOS, ColorOS, XOS and others. The versions in the list are unofficial ports by other people, each started in the emulator first, and are downloaded from SourceForge with one press. You can also choose a system image (GSI) of your own. These files are their makers' property: MultiProid does not host them, and not every one starts.
 - **Per-device settings**: screen size, memory and CPU cores from drop-down lists.
 - **Fast on Apple Silicon**: Google's emulator runs ARM64 images natively through Apple's Hypervisor.
 - **AI control**: Claude, Codex, Antigravity or a local model can run the app through MCP, and the window shows every step. See [AI control](#ai-control).
@@ -43,22 +42,22 @@ but on a Mac and with real Google system images.
 
 | Platform | File | Requirements |
 |---|---|---|
-| macOS | `MultiPlatform-<version>.dmg` | macOS 14 Sonoma or newer, Apple Silicon (M1 or newer), about 3 GB free per Android version and 13 GB free to start a new device |
+| macOS | `MultiProid-<version>.dmg` | macOS 14 Sonoma or newer, Apple Silicon (M1 or newer), about 3 GB free per Android version and 13 GB free to start a new device |
 
 Get it from the [latest release](../../releases/latest).
 
 ### Install
 
-1. Open the `.dmg` and drag **MultiPlatform** to **Applications**.
-2. Open MultiPlatform. The app is not notarised yet, so the first time macOS blocks it:
+1. Open the `.dmg` and drag **MultiProid** to **Applications**.
+2. Open MultiProid. The app is not notarised yet, so the first time macOS blocks it:
    open **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.
-3. On first launch MultiPlatform sets up Google's Android emulator (about 1.5 GB, once). If you already use
+3. On first launch MultiProid sets up Google's Android emulator (about 1.5 GB, once). If you already use
    Android Studio, it finds your existing SDK in `~/Library/Android/sdk` and skips this step.
 4. Press **New device**, choose a system and a version, and press **Create**.
 
 ## AI control
 
-MultiPlatform has an [MCP](https://modelcontextprotocol.io) server inside, so any AI app that speaks MCP can list, create, start,
+MultiProid has an [MCP](https://modelcontextprotocol.io) server inside, so any AI app that speaks MCP can list, create, start,
 stop, clone and change devices, install `.apk` files and look at a device's screen. The open window does the work, so you see who
 is doing what. If the app is closed, the first call opens it. An AI can move a device to the Trash but cannot empty the Trash.
 
@@ -72,13 +71,13 @@ screenshots, is up to that app.
 
 ## Updates
 
-MultiPlatform checks this repository's latest release when it starts. When a newer version is out, an
+MultiProid checks this repository's latest release when it starts. When a newer version is out, an
 **Update now** button appears at the bottom of the window: it downloads the new `.dmg`, verifies its SHA-256 checksum
 against the one GitHub publishes, replaces the app and reopens it.
 
 ## Privacy
 
-MultiPlatform has no account, no analytics and no tracking. It connects to the internet only to:
+MultiProid has no account, no analytics and no tracking. It connects to the internet only to:
 check this repository for updates and the list of systems, and download Google's emulator and Android images, LineageOS builds you choose
 (from SourceForge), and a Java runtime if needed.
 Your virtual phones live in `~/.android/avd` on your Mac.
@@ -86,13 +85,13 @@ Your virtual phones live in `~/.android/avd` on your Mac.
 ## Build from source
 
 ```bash
-git clone https://github.com/fayzullayev1s/multiplatform.git && cd multiplatform
-./build.sh             # dist/app.noindex/MultiPlatform.app
+git clone https://github.com/fayzullayev1s/multiproid.git && cd multiproid
+./build.sh             # dist/app.noindex/MultiProid.app
 ./build.sh --install   # also installs to /Applications
-./build.sh --dmg       # dist/MultiPlatform-<version>.dmg
+./build.sh --dmg       # dist/MultiProid-<version>.dmg
 ```
 
-Needs Xcode Command Line Tools (`xcode-select --install`). The app is SwiftUI (`App/Sources/MultiPlatform`), with no dependencies.
+Needs Xcode Command Line Tools (`xcode-select --install`). The app is SwiftUI (`App/Sources/MultiProid`), with no dependencies.
 
 | File | What it does |
 |---|---|
@@ -108,7 +107,7 @@ Needs Xcode Command Line Tools (`xcode-select --install`). The app is SwiftUI (`
 
 ## Licence
 
-MultiPlatform is free software under the **GNU General Public License v3.0** (see [LICENSE](LICENSE)), because it ships
+MultiProid is free software under the **GNU General Public License v3.0** (see [LICENSE](LICENSE)), because it ships
 [rootAVD](https://gitlab.com/newbit/rootAVD) and [Magisk](https://github.com/topjohnwu/Magisk) (both GPL-3.0).
 Google's emulator and Android images are downloaded from Google under their own terms. Details in [THIRD_PARTY.md](THIRD_PARTY.md).
 
@@ -118,4 +117,4 @@ Found a bug or have an idea? [Open an issue](../../issues/new).
 
 ---
 
-<sub>Android is a trademark of Google LLC. MultiPlatform is not affiliated with Google or MEmu.</sub>
+<sub>Android is a trademark of Google LLC. MultiProid is not affiliated with Google or MEmu.</sub>

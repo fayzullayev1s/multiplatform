@@ -3,7 +3,7 @@ import SwiftUI
 
 // An AI (Claude, Codex, Antigravity, a local model in any MCP host) can run the app.
 //
-//   AI host ⇄ stdin/stdout ⇄ `MultiPlatform mcp` ⇄ ai.sock ⇄ the open window
+//   AI host ⇄ stdin/stdout ⇄ `MultiProid mcp` ⇄ ai.sock ⇄ the open window
 //
 // The `mcp` process only passes calls on. The window does the work with the same code as
 // its own buttons, so everything the AI does is seen there. If the app is closed, the first
@@ -67,8 +67,8 @@ enum MCPBridge {
                 client = nice(info?["title"] as? String ?? info?["name"] as? String ?? "AI")
                 let asked = p["protocolVersion"] as? String ?? ""
                 send(id: id, result: ["protocolVersion": versions.contains(asked) ? asked : versions[0], "capabilities": ["tools": [String: Any]()],
-                                      "serverInfo": ["name": "multiplatform", "title": "MultiPlatform", "version": appVersion],
-                                      "instructions": "Runs Android devices on this Mac through the MultiPlatform app. The person sees every action in its window. Start with list_devices. Long work goes on after the answer: follow it with check_progress."])
+                                      "serverInfo": ["name": "multiproid", "title": "MultiProid", "version": appVersion],
+                                      "instructions": "Runs Android devices on this Mac through the MultiProid app. The person sees every action in its window. Start with list_devices. Long work goes on after the answer: follow it with check_progress."])
             case "ping": send(id: id, result: [:])
             case "tools/list": send(id: id, result: ["tools": tools.map(describe)])
             case "tools/call":
@@ -110,14 +110,14 @@ enum MCPBridge {
 
     private static func call(_ name: String, _ args: [String: Any], _ who: String, again: Bool = true) -> [String: Any] {
         guard let fd = window() else {
-            return fail("The MultiPlatform window did not answer. If an older MultiPlatform is open, ask the person to quit it and open it again; then repeat the call.")
+            return fail("The MultiProid window did not answer. If an older MultiProid is open, ask the person to quit it and open it again; then repeat the call.")
         }
         defer { close(fd) }
         guard let d = try? JSONSerialization.data(withJSONObject: ["client": who, "tool": name, "args": args]), Wire.write(fd, d),
               let back = Wire.read(fd, limit: 64 << 20), let r = (try? JSONSerialization.jsonObject(with: back)) as? [String: Any] else {
             // Looking twice does no harm; an action is never repeated unasked.
             if again, tools.first(where: { $0.name == name })?.reads == true { return call(name, args, who, again: false) }
-            return fail("MultiPlatform was closed before it finished. Call list_devices to see how things stand.")
+            return fail("MultiProid was closed before it finished. Call list_devices to see how things stand.")
         }
         return r
     }
@@ -127,7 +127,7 @@ enum MCPBridge {
         opening.lock(); defer { opening.unlock() }
         if let fd = Wire.connect(socketPath) { return fd }
         let p = Process()
-        if ProcessInfo.processInfo.environment["MULTIPLATFORM_SUPPORT"] != nil || !Bundle.main.bundlePath.hasSuffix(".app") {
+        if ProcessInfo.processInfo.environment["MULTIPROID_SUPPORT"] != nil || !Bundle.main.bundlePath.hasSuffix(".app") {
             p.executableURL = Bundle.main.executableURL      // tests keep their own folder
         } else {
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = [Bundle.main.bundlePath]
@@ -203,7 +203,7 @@ final class AIControl: ObservableObject {
         store = s
         guard !listening else { return }
         try? FileManager.default.createDirectory(at: supportURL, withIntermediateDirectories: true)
-        // Another open MultiPlatform already answers here.
+        // Another open MultiProid already answers here.
         if let fd = Wire.connect(socketPath) { close(fd); return }
         unlink(socketPath)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -364,7 +364,7 @@ final class AIControl: ObservableObject {
             if i.running { return [.text("\"\(i.displayName)\" is already running.")] }
             return try await perform(who, L("mStarting", i.displayName), "starting \"\(i.displayName)\"", on: .detail(i.id), alone: false) {
                 guard store.launch(i, extra: cold ? ["-no-snapshot-load"] : []) else { throw Wrong("\"\(i.displayName)\" could not be started: \(store.notice)") }
-                guard await store.ready(i.id) else { throw Wrong("\"\(i.displayName)\" did not finish starting. Its log: ~/Library/Logs/MultiPlatform-\(i.id).log. Try start_device with cold=true.") }
+                guard await store.ready(i.id) else { throw Wrong("\"\(i.displayName)\" did not finish starting. Its log: ~/Library/Logs/MultiProid-\(i.id).log. Try start_device with cold=true.") }
                 return ("\"\(i.displayName)\" is running and ready.", L("aiReady", i.displayName))
             }
 
@@ -446,7 +446,7 @@ final class AIControl: ObservableObject {
     }
 
     private func create(_ a: Args, _ who: String, _ store: InstanceStore) async throws -> [Part] {
-        guard sdkState() == .ready else { throw Wrong("The Android emulator is not set up on this Mac yet. Ask the person to finish the setup in the MultiPlatform window: it needs their consent to Google's licence.") }
+        guard sdkState() == .ready else { throw Wrong("The Android emulator is not set up on this Mac yet. Ask the person to finish the setup in the MultiProid window: it needs their consent to Google's licence.") }
         guard !store.jobRunning else { throw Wrong("\"\(store.jobTitle)\" is still being made. Call check_progress and wait for it, then repeat.") }
         let n = try a.int("count", of: 1...8) ?? 1, screen = try a.screen() ?? resolutions[0]
         let ram = try a.one("memory_mb", of: ramOptions) ?? 4096, cores = try a.one("cores", of: coreOptions) ?? 4, name = oneLine(a.text("name")) ?? ""
@@ -534,7 +534,7 @@ struct AIBadge: View {
 /// Copies what each AI needs to find the app.
 struct AIConnect: View {
     @State private var copied = false
-    private var app: String { Bundle.main.executablePath ?? "/Applications/MultiPlatform.app/Contents/MacOS/MultiPlatform" }
+    private var app: String { Bundle.main.executablePath ?? "/Applications/MultiProid.app/Contents/MacOS/MultiProid" }
     private func copy(_ s: String) {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
         withAnimation(ease) { copied = true }
@@ -542,9 +542,9 @@ struct AIConnect: View {
     }
     var body: some View {
         DropButton(style: Bare(), items: {
-            [DropItem(label: "Claude Code") { copy("claude mcp add --scope user multiplatform -- \"\(app)\" mcp") },
-             DropItem(label: "Codex") { copy("codex mcp add multiplatform -- \"\(app)\" mcp") },
-             DropItem(label: L("aiOther")) { copy("{\n  \"mcpServers\": {\n    \"multiplatform\": {\n      \"command\": \"\(app)\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}") }]
+            [DropItem(label: "Claude Code") { copy("claude mcp add --scope user multiproid -- \"\(app)\" mcp") },
+             DropItem(label: "Codex") { copy("codex mcp add multiproid -- \"\(app)\" mcp") },
+             DropItem(label: L("aiOther")) { copy("{\n  \"mcpServers\": {\n    \"multiproid\": {\n      \"command\": \"\(app)\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}") }]
         }) { open in
             HStack(spacing: 6) {
                 Text(L(copied ? "aiCopied" : "aiCopy")).lineLimit(1).contentTransition(.opacity)

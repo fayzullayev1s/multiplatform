@@ -3,7 +3,7 @@ import AppKit
 
 // Things move the way you went: a page further down the rail comes from below, Back goes
 // back, a device's page grows out of its tile. What leaves fades quickly, what arrives
-// settles in. The same rules and times as in MultiP-lace.
+// settles in. The same rules and times as in MultiProapp.
 
 @MainActor enum Motion {
     enum Way { case deeper, back, grow(UnitPoint), shrink(UnitPoint), rail(CGFloat), side(CGFloat), swap }

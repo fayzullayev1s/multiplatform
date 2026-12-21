@@ -8,7 +8,7 @@ export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
 cd "$(dirname "$0")" || exit 1
 
 if ! adb devices | grep -q "device$"; then
-  echo "No device is running. Start one in MultiPlatform first."
+  echo "No device is running. Start one in MultiProid first."
   read -r -p "Press Return to close."
   exit 1
 fi

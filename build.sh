@@ -1,26 +1,26 @@
 #!/bin/bash
-# Builds MultiPlatform.app into dist/.
-#   ./build.sh            build only           -> dist/app.noindex/MultiPlatform.app
-#   ./build.sh --install  build and install    -> /Applications/MultiPlatform.app
-#   ./build.sh --dmg      build and package    -> dist/MultiPlatform-<version>.dmg
-# MultiPlatform contains no Android code: it drives Google's emulator in ~/Library/Android/sdk.
+# Builds MultiProid.app into dist/.
+#   ./build.sh            build only           -> dist/app.noindex/MultiProid.app
+#   ./build.sh --install  build and install    -> /Applications/MultiProid.app
+#   ./build.sh --dmg      build and package    -> dist/MultiProid-<version>.dmg
+# MultiProid contains no Android code: it drives Google's emulator in ~/Library/Android/sdk.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="$(tr -d '[:space:]' < "$HERE/VERSION")"
 DIST="$HERE/dist"
-APP="$DIST/app.noindex/MultiPlatform.app"
+APP="$DIST/app.noindex/MultiProid.app"
 
 ( cd "$HERE/App" && swift build -c release -j 2 )
-BIN="$HERE/App/.build/release/MultiPlatform"
+BIN="$HERE/App/.build/release/MultiProid"
 
 rm -rf "$APP"
-# Spotlight skips folders named *.noindex, so only /Applications/MultiPlatform.app
+# Spotlight skips folders named *.noindex, so only /Applications/MultiProid.app
 # shows up as the app. (A .metadata_never_index file works only for a whole disk.)
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/MultiPlatform"
-# Versions 1.0.0 ("Multiemu") and 1.1.0 ("MultiP-latform") update themselves only to an
+cp "$BIN" "$APP/Contents/MacOS/MultiProid"
+# Versions 1.0.0 ("Multiemu"), 1.1.0 ("MultiP-latform") and 1.1.1 to 1.2.1 ("MultiPlatform") update themselves only to an
 # app with a file of their own name inside.
-for old in Multiemu MultiP-latform; do ln -s MultiPlatform "$APP/Contents/MacOS/$old"; done
+for old in Multiemu MultiP-latform MultiPlatform; do ln -s MultiProid "$APP/Contents/MacOS/$old"; done
 # The module that puts the phone's name on a running device's Dock icon.
 clang -arch arm64 -mmacosx-version-min=14.0 -O2 -fobjc-arc -dynamiclib -framework AppKit \
   -install_name dockicon.dylib "$HERE/App/DockIcon/dockicon.m" -o "$APP/Contents/Resources/dockicon.dylib"
@@ -60,10 +60,10 @@ cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>MultiPlatform</string>
-  <key>CFBundleDisplayName</key><string>MultiPlatform</string>
-  <key>CFBundleIdentifier</key><string>com.multiplatform.app</string>
-  <key>CFBundleExecutable</key><string>MultiPlatform</string>
+  <key>CFBundleName</key><string>MultiProid</string>
+  <key>CFBundleDisplayName</key><string>MultiProid</string>
+  <key>CFBundleIdentifier</key><string>com.multiproid.app</string>
+  <key>CFBundleExecutable</key><string>MultiProid</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -83,24 +83,24 @@ echo "Built: $APP ($VERSION)"
 
 if [ "${1:-}" = "--install" ]; then
   # The previous copy goes to the Trash (recoverable), never rm.
-  for old in "/Applications/MultiPlatform.app" "/Applications/MultiP-latform.app" "/Applications/Multiemu.app" "/Applications/Android.app"; do
+  for old in "/Applications/MultiProid.app" "/Applications/MultiPlatform.app" "/Applications/MultiP-latform.app" "/Applications/Multiemu.app" "/Applications/Android.app"; do
     [ -d "$old" ] && osascript -e "tell application \"Finder\" to delete POSIX file \"$old\"" >/dev/null
   done
-  ditto "$APP" "/Applications/MultiPlatform.app"
-  echo "Installed: /Applications/MultiPlatform.app"
+  ditto "$APP" "/Applications/MultiProid.app"
+  echo "Installed: /Applications/MultiProid.app"
 fi
 
 if [ "${1:-}" = "--dmg" ]; then
   STAGE="$(mktemp -d)"
-  ditto "$APP" "$STAGE/MultiPlatform.app"
+  ditto "$APP" "$STAGE/MultiProid.app"
   ln -s /Applications "$STAGE/Applications"
   # ...and they look for the app under that name; hidden from everyone else.
-  for old in Multiemu MultiP-latform; do ln -s MultiPlatform.app "$STAGE/$old.app"; done
-  DMG="$DIST/MultiPlatform-$VERSION.dmg"
+  for old in Multiemu MultiP-latform MultiPlatform; do ln -s MultiProid.app "$STAGE/$old.app"; done
+  DMG="$DIST/MultiProid-$VERSION.dmg"
   rm -f "$DMG"
-  hdiutil create -volname "MultiPlatform $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$STAGE.rw.dmg" >/dev/null
+  hdiutil create -volname "MultiProid $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$STAGE.rw.dmg" >/dev/null
   mkdir "$STAGE.mnt" && hdiutil attach -nobrowse -mountpoint "$STAGE.mnt" "$STAGE.rw.dmg" >/dev/null 2>&1
-  chflags -h hidden "$STAGE.mnt/Multiemu.app" "$STAGE.mnt/MultiP-latform.app"    # hdiutil does not copy the flag itself
+  chflags -h hidden "$STAGE.mnt/Multiemu.app" "$STAGE.mnt/MultiP-latform.app" "$STAGE.mnt/MultiPlatform.app"    # hdiutil does not copy the flag itself
   hdiutil detach "$STAGE.mnt" >/dev/null 2>&1
   hdiutil convert "$STAGE.rw.dmg" -format UDZO -ov -o "$DMG" >/dev/null 2>&1
   rm -f "$STAGE.rw.dmg"; rmdir "$STAGE.mnt"

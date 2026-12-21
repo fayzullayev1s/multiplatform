@@ -50,7 +50,7 @@ final class Updater: ObservableObject {
         reached = false
         var req = URLRequest(url: releasesAPI)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("MultiPlatform/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("MultiProid/\(appVersion)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let rel = try? JSONDecoder().decode(Release.self, from: data) else { return }
@@ -63,7 +63,7 @@ final class Updater: ObservableObject {
         guard let rel = available, let asset = rel.dmg else { return }
         busy = true; defer { busy = false }
         let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("multiplatform-update-\(UUID().uuidString)")
+        let work = fm.temporaryDirectory.appendingPathComponent("multiproid-update-\(UUID().uuidString)")
         do {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             status = L("uDown", rel.version)
@@ -83,10 +83,10 @@ final class Updater: ObservableObject {
             let a = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"),
                                   ["attach", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
             guard a.status == 0 else { throw SetupError(L("eOpenUpd")) }
-            let staged = work.appendingPathComponent("MultiPlatform.app")
-            let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("MultiPlatform.app").path, staged.path])
+            let staged = work.appendingPathComponent("MultiProid.app")
+            let c = await runTool(URL(fileURLWithPath: "/usr/bin/ditto"), [mount.appendingPathComponent("MultiProid.app").path, staged.path])
             _ = await runTool(URL(fileURLWithPath: "/usr/bin/hdiutil"), ["detach", mount.path, "-force"])
-            guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/MultiPlatform").path) else {
+            guard c.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/MacOS/MultiProid").path) else {
                 throw SetupError(L("eOpenUpd"))
             }
 
